@@ -14,6 +14,12 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       order, and Leave Selection is never on an order. Not urgent (Baytown's term runs to
       2029-11-01, no renewal scheduled); logged in Station Insight's `fix_list.md`.
 - [ ] Platform admin: switch **Leave Selection** on for Baytown only.
+- [ ] Review and merge branch `claude/leave-deadline-notice`: the endpoint
+      `/api/modules/leave-selection/deadline-notice` that sends "Select your leave by …" when a
+      Leave Selection administrator clicks **Send deadline notification** (your approval of
+      2026-12-12 for this one send to @baytown.org; every other send stays withheld). Until it is
+      live, the button answers "Station Insight does not offer the deadline notification yet, so
+      nothing was sent."
 
 ## Supabase (Station Insight project)
 - [x] Applied `0001_foundation.sql` (as `leave_selection_foundation`) then `0002_baytown.sql`
