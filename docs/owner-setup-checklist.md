@@ -6,7 +6,11 @@ Nothing here has been done to anything live. Each item needs your approval.
 - [ ] Review and merge branch `claude/leave-selection-module`: the `leave_selection` module
       (unlisted: only departments it is switched on for see it), the sign-in endpoint
       `/api/modules/leave-selection/sign-in`, and `/go/leave-selection`.
-- [ ] Apply its migrations (module enum value, $0 price row).
+- [ ] Apply its migrations in order: `0401` (module enum value), `0402` ($0 price row),
+      `0403` (only Station Insight can switch an unlisted module on; **Critical tier: review first**).
+- [ ] Decide the renewal gap: a scheduled term rollover switches off any module not on the new
+      order, and Leave Selection is never on an order. Not urgent (Baytown's term runs to
+      2029-11-01, no renewal scheduled); logged in Station Insight's `fix_list.md`.
 - [ ] Platform admin: switch **Leave Selection** on for Baytown only.
 
 ## Supabase (Station Insight project)
