@@ -182,8 +182,9 @@ select lst.ok(leave_selection.record_deadline_notice(:bay, (select jsonb_agg(jso
 drop table notice;
 create temp table notice as select * from leave_selection.deadline_notice_recipients(:bay);
 select lst.ok((select count(*) from notice) = 14 and (select count(*) from notice where email is null) = 1
-              and (select bool_and(deadline = lst.today() + 30 and period_label = lst.y()::text and link = 'https://bfdleave.stationinsight.com/') from notice)
-              and not exists (select 1 from notice where firefighter_id in (lst.ff(2), lst.ff(6))), 'recipients: who has not submitted, with deadline, period and link');
+              and (select bool_and(deadline = lst.today() + 30 and period_label = lst.y()::text and link = 'https://bfdleave.stationinsight.com/'
+                                   and deadline_passed is false) from notice)
+              and not exists (select 1 from notice where firefighter_id in (lst.ff(2), lst.ff(6))), 'recipients: who has not submitted, with deadline (not passed yet), period and link');
 select lst.ok(lst.err($q$select * from leave_selection.deadline_notice_recipients(lst.bay())$q$) like 'A deadline notice was sent less than 5 minutes ago%', 'a second send within 5 minutes is refused');
 select lst.as_user(17);
 select lst.ok(lst.err($q$select leave_selection.record_deadline_notice(lst.bay(), '[]')$q$) like 'There is no deadline notice of yours waiting%', 'another administrator cannot record someone else''s notice');
@@ -247,6 +248,35 @@ select lst.ok(leave_selection.admin_state(:bay) -> 'lateSubmissions' ? '2006' an
               and (select count(*) from jsonb_object_keys(leave_selection.admin_state(:bay) -> 'submissions')) = 6
               and (leave_selection.admin_state(:bay) #>> '{settings,deadlinePassed}')::boolean, 'the draw sees the six on-time selections; 2006 is listed late');
 select lst.ok((leave_selection.me(:bay)) is not null and (leave_selection.info(:bay) ->> 'deadlinePassed')::boolean, 'members see that the deadline has passed');
+
+-- The notice may still go out after the deadline (a late request is still accepted). Leave
+-- Selection says whether the deadline day has ended in the department's time zone, so
+-- Station Insight can word the email truthfully. (The earlier notices are aged past the
+-- 5 minutes by the database owner, with the history guard lifted for that one update.)
+select lst.as_owner();
+alter table leave_selection.deadline_notices disable trigger deadline_notices_append_only;
+update leave_selection.deadline_notices set started_at = started_at - interval '10 minutes' where department_id = :bay;
+alter table leave_selection.deadline_notices enable trigger deadline_notices_append_only;
+select lst.as_user(1);
+create temp table notice as select * from leave_selection.deadline_notice_recipients(:bay);
+select lst.ok((select count(*) from notice) = 12 and (select bool_and(deadline = lst.today() - 1 and deadline_passed) from notice)
+              and not exists (select 1 from notice where firefighter_id = lst.ff(7)),
+              'after the deadline the notice can still be sent, and says the deadline has passed');
+select lst.ok(leave_selection.record_deadline_notice(:bay, (select jsonb_agg(jsonb_build_object('firefighter_id', firefighter_id, 'status', 'failed')) from notice)) ->> 'failed' = '12',
+              'recorded (nothing is sent here)');
+drop table notice;
+select lst.as_owner();
+select lst.ok((select (detail ->> 'deadline_passed')::boolean from leave_selection.audit_logs where action = 'deadline_notice_started' order by id desc limit 1),
+              'the audit of a notice says the deadline had passed');
+-- the deadline day itself has not passed until its midnight in the department's time zone
+select lst.as_user(1);
+select leave_selection.set_deadline(:bay, to_char(lst.today(), 'YYYY-MM-DD'), 7);
+create temp table notice as select * from leave_selection.deadline_notice_recipients(:bay);
+select lst.ok((select bool_and(deadline = lst.today() and deadline_passed is false) from notice), 'on the deadline day itself the deadline has not passed');
+select lst.ok(leave_selection.record_deadline_notice(:bay, (select jsonb_agg(jsonb_build_object('firefighter_id', firefighter_id, 'status', 'failed')) from notice)) ->> 'failed' = '12',
+              'recorded (nothing is sent here)');
+drop table notice;
+select leave_selection.set_deadline(:bay, to_char(lst.today() - 1, 'YYYY-MM-DD'), 7);
 
 -- ---------------------------------------------------------------- 5. V1: the draw, and posting makes it final
 select lst.ok(lst.err(format($q$select leave_selection.save_results(lst.bay(), '{"awards":[%s]}')$q$, lst.a('2006', lst.t('A', 9))))
@@ -424,6 +454,8 @@ select lst.ok(lst.err(format($q$select leave_selection.add_award(lst.bay(), '%s'
               = format('%s is full (4 on leave; 1 slot(s) blocked).', lst.fmt(lst.t('B', 16))), 'a full day refuses an ordinary award');
 select lst.ok(lst.err(format($q$select leave_selection.add_award(lst.bay(), '%s', '%s', 'V', '', true)$q$, lst.ff(2), lst.t('B', 16)))
               = 'Say why this special instance over the 5 allowed slots is approved.', 'over the cap needs a reason');
+select lst.ok(lst.err(format($q$select leave_selection.add_award(lst.bay(), '%s', '%s', 'V', %L, true)$q$, lst.ff(2), lst.t('B', 16), E' \t\r\n '))
+              = 'Say why this special instance over the 5 allowed slots is approved.', 'blank space (spaces, tabs, line breaks) is no reason');
 select lst.ok(lst.err(format($q$select leave_selection.add_award(lst.bay(), '%s', '%s', 'V', 'Family wedding', true)$q$, lst.ff(5), lst.t('A', 5)))
               = 'Over the 5 allowed slots is only for a member whose shift change was approved this period.', 'over the cap only after an approved shift change');
 select lst.ok(lst.err(format($q$select leave_selection.add_award(lst.bay(), '%s', '%s', 'V', 'Family wedding', true)$q$, lst.ff(2), lst.t('B', 17)))
@@ -550,6 +582,42 @@ select lst.as_user(3);
 select lst.ok(leave_selection.my_leave(:bay) -> 'member' = 'null' and leave_selection.my_leave(:bay) -> 'rosterProblems' ? 'no shift (A, B or C)', 'off the A/B/C roster: My leave says why');
 select lst.ok(lst.err(format($q$select leave_selection.request_open_day(lst.bay(), '%s', 'V')$q$, lst.t('A', 6))) like 'Open days are for members on the leave roster.%', 'and no open days');
 
+-- ---------------------------------------------------------------- 14a. a member never sees a day as both awarded and not awarded
+-- 2008 (late round) was denied X3, "Day full (5 on leave)". X3 has a slot again since the
+-- release above, and a chief gives it to 2008 by hand: from then on 2008 sees X3 only as
+-- awarded leave (My leave and My results); administrators still see the round's denial.
+select lst.as_user(9);
+select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) #> '{outcomes,denied}') x where x ->> 'date' = lst.t('A', 6))
+              and exists (select 1 from jsonb_array_elements(leave_selection.results(:bay, '2008') -> 'denied') x where x ->> 'date' = lst.t('A', 6)),
+              'before: 2008 sees X3 denied');
+select lst.as_user(1);
+select lst.ok(leave_selection.add_award(:bay, lst.ff(9), lst.t('A', 6), 'V', 'Slot opened after a release', false) ->> 'date' = lst.t('A', 6), 'a chief gives 2008 X3 by hand');
+select lst.as_user(9);
+select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) -> 'awards') x where x ->> 'date' = lst.t('A', 6))
+              and exists (select 1 from jsonb_array_elements(leave_selection.results(:bay, '2008') -> 'awards') x where x ->> 'date' = lst.t('A', 6))
+              and not exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) #> '{outcomes,denied}') x where x ->> 'date' = lst.t('A', 6))
+              and not exists (select 1 from jsonb_array_elements(leave_selection.results(:bay, '2008') -> 'denied') x where x ->> 'date' = lst.t('A', 6)),
+              'after: X3 is only awarded leave for 2008, never also "not awarded"');
+select lst.as_user(1);
+select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'rounds') r, jsonb_array_elements(r -> 'ptoDenied') x
+                       where x ->> 'badge' = '2008' and x ->> 'date' = lst.t('A', 6))
+              and exists (select 1 from jsonb_array_elements(leave_selection.admin_state(:bay) #> '{results,ptoDenied}') x where x ->> 'badge' = '2008' and x ->> 'date' = lst.t('A', 6)),
+              'administrators still see the round''s denial as it was decided');
+-- SV referred to the chief (a round's chief-review entry, as save_round stores one, put in by
+-- the database owner) is left out once the member holds seniority vacation.
+select lst.as_owner();
+insert into leave_selection.rounds (department_id, period_start, period_end, kind, members, review)
+values (:bay, make_date(lst.y(), 1, 1), make_date(lst.y(), 12, 31), 'late', array[lst.ff(9)],
+        jsonb_build_array(jsonb_build_object('ff', lst.ff(9), 'reason', 'Choice 1 full', 'choices', jsonb_build_array(lst.sv('A', 13)))));
+select lst.as_user(9);
+select lst.ok(leave_selection.my_leave(:bay) #> '{outcomes,svReview}' = '["Choice 1 full"]' and leave_selection.results(:bay, '2008') ->> 'svReview' = 'Choice 1 full',
+              'before: 2008 sees SV referred to the chief');
+select lst.as_user(1);
+select lst.ok(leave_selection.add_award(:bay, lst.ff(9), lst.t('A', 13), 'SV', 'Chief review: choice 1', false) ->> 'code' = 'SV', 'the chief gives 2008 SV by hand');
+select lst.as_user(9);
+select lst.ok(leave_selection.my_leave(:bay) #> '{outcomes,svReview}' = '[]' and leave_selection.results(:bay, '2008') -> 'svReview' = 'null',
+              'after: the SV review is no longer shown to 2008');
+
 -- ---------------------------------------------------------------- 14b. V5: a second shift change for the same member, in order
 -- 2001 (A to B, effective A tour 10) moves again, B to C. The battalion of each day reads the
 -- approved changes in order of their effective dates, so the second must come after the first.
@@ -579,6 +647,7 @@ select lst.as_user(10);
 select lst.ok(lst.err(format('select leave_selection.remove_award(lst.bay(), %s, ''no'')', :x1award)) like 'Leave Selection administration is for%', 'members cannot remove awards');
 select lst.as_user(1);
 select lst.ok(lst.err(format('select leave_selection.remove_award(lst.bay(), %s, ''  '')', :x1award)) = 'Give a reason for removing this award.', 'a reason is required');
+select lst.ok(lst.err(format('select leave_selection.remove_award(lst.bay(), %s, %L)', :x1award, E'\t\n  ')) = 'Give a reason for removing this award.', 'blank space alone is no reason');
 select lst.ok(leave_selection.remove_award(:bay, :x1award, 'Entered in error') ->> 'status' = 'removed', 'award removed');
 select lst.ok(lst.err(format('select leave_selection.remove_award(lst.bay(), %s, ''again'')', :x1award)) like 'That award was not found%', 'removed once');
 select lst.ok((select x ->> 'statusReason' from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'awards') x where (x ->> 'id')::bigint = :x1award) = 'Entered in error'

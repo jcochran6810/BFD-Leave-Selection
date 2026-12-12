@@ -161,6 +161,8 @@ await text(/Deadline set to the end of/);
 const waiting = st.notSubmitted.length, noEmail = st.notSubmitted.filter((x) => !x.hasEmail).length;
 assert.ok(waiting > 0 && noEmail === 1, `${waiting} waiting, ${noEmail} without email`);
 await page.getByRole("button", { name: "Send deadline notification" }).click();
+// the deadline is today, so the confirmation names the before-the-deadline wording
+assert.match(await page.locator("dialog.modal[open]").textContent(), /Subject: “Select your leave by [A-Z][a-z]+day, /);
 await confirmDialog("Send emails");
 await text(`Deadline notification sent: ${waiting - 1} emails sent, 1 with no email on the roster.`);
 await text("Notifications sent");
@@ -239,8 +241,21 @@ assert.ok(nReleased > 0, "the release freed at least one day");
 const releasedRows = page.locator('section[aria-labelledby="released"] tbody tr', { hasText: moverName });
 await releasedRows.first().waitFor();
 assert.equal(await releasedRows.count(), nReleased);
+// the result is said outside the rows: still on screen after the row has left the list
+assert.equal(await change.count(), 0, "the decided shift change left the waiting list");
+assert.ok(await page.getByRole("status").filter({ hasText: `Release approved for ${moverName}` }).isVisible(),
+  "the release result stays on screen after the page reads its data again");
+// at 1280px the 'Decided this period' table fits its card, the special-instance button included
+const decided = await page.evaluate(() => {
+  const wrap = document.querySelector('section[aria-labelledby="shift-changes"] .table-wrap');
+  const btn = wrap?.querySelector(".cell-action button")?.getBoundingClientRect();
+  return { scroll: wrap?.scrollWidth, client: wrap?.clientWidth, btnRight: btn?.right, wrapRight: wrap?.getBoundingClientRect().right };
+});
+assert.ok(decided.btnRight, "the special-instance button is in the Decided table");
+assert.ok(decided.scroll <= decided.client && decided.btnRight <= decided.wrapRight,
+  `the Decided table is ${decided.scroll}px in a ${decided.client}px box at 1280px`);
 await shot("8-shift-change");
-step(`${moverName} moved ${moverFrom}→${moverTo} in Station Insight; release approved; ${nReleased} slot(s) listed as released`);
+step(`${moverName} moved ${moverFrom}→${moverTo} in Station Insight; release approved; ${nReleased} slot(s) listed as released; the result stays on screen; the Decided table fits its card`);
 await fitsPhone("Awards & changes", 'section[aria-labelledby="released"] tbody tr');
 step("Awards & changes at 375px: the page does not scroll sideways (the tables scroll in their own box)");
 
@@ -339,6 +354,16 @@ await signIn(moverId);
 await page.goto(`${SITE}/my-leave`);
 await page.locator("td", { hasText: /^New selection after a shift change$/ }).first().waitFor();
 assert.doesNotMatch(await page.textContent("main"), /Over the 5 allowed slots/);
+// a day the member now holds is never also listed as not awarded
+const shown = await page.evaluate(() => {
+  const sec = document.querySelector('section[aria-labelledby="awarded"]');
+  const awarded = [...sec.querySelectorAll("tbody tr td:first-child")].map((td) => td.textContent.trim());
+  const h = [...sec.querySelectorAll("h3")].find((x) => x.textContent === "Single PTO not awarded");
+  const denied = h ? [...h.nextElementSibling.querySelectorAll("li > span:first-child")].map((s) => s.firstChild.textContent.trim()) : [];
+  return { awarded, denied };
+});
+assert.ok(shown.awarded.length > 0);
+assert.deepEqual(shown.denied.filter((d) => shown.awarded.includes(d)), [], "an awarded day is also listed as not awarded");
 await shot("12-member-after-round");
 step("the moved member sees the new award; the special instance is not labelled for members");
 

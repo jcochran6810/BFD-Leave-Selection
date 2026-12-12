@@ -8,12 +8,17 @@ import { useRouter } from "next/navigation";
 
 export type Msg = { kind: "ok" | "error"; text: string } | null;
 
+/**
+ * An action's outcome. Both regions are always there (and never change role), so a new message
+ * is announced: an outcome in the polite status region, a refusal in the alert region. Put it
+ * where it stays when the page reads its data again: outside a list row the action can remove.
+ */
 export function Message({ msg }: { msg: Msg }) {
-  // the region is always there so a new message is announced
   return (
-    <div role={msg?.kind === "error" ? "alert" : "status"} aria-live={msg?.kind === "error" ? "assertive" : "polite"}>
-      {msg ? <div className={`alert alert-${msg.kind}`}>{msg.text}</div> : null}
-    </div>
+    <>
+      <div role="status" aria-live="polite">{msg?.kind === "ok" ? <div className="alert alert-ok">{msg.text}</div> : null}</div>
+      <div role="alert">{msg?.kind === "error" ? <div className="alert alert-error">{msg.text}</div> : null}</div>
+    </>
   );
 }
 

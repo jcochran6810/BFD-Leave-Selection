@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { leave, sendNotice } from "@/lib/leave-client";
 import { fmt, longDate, when } from "@/lib/dates";
+import { deadlinePassedNow, noticeSubject } from "@/lib/notice-wording";
 import type { AdminState } from "@/lib/v2-types";
 import { Message, plural, useAction, useConfirm } from "../../ui";
 
@@ -44,11 +45,20 @@ export function DeadlineCard({ state, canWrite }: { state: AdminState; canWrite:
   }
 
   async function send() {
+    // The email says what is true when it goes out: before the end of the deadline day it asks
+    // members to select by then; after it, it says the deadline has passed and a late request
+    // is still accepted (Station Insight decides from the database's deadline_passed).
+    const passed = deadlinePassedNow(s);
     const yes = await confirm({
       title: "Send the deadline notification?",
       body: (
         <>
-          <p><b>{plural(toEmail, "person", "people")}</b> will get an email from Station Insight asking them to select their leave by <b>{longDate(s.deadline)}</b>, with a link to Leave Selection.</p>
+          {passed ? (
+            <p><b>{plural(toEmail, "person", "people")}</b> will get an email from Station Insight saying that the selection deadline, <b>{longDate(s.deadline)}</b>, has passed and that a late request is still accepted: late requests are filled after everyone who met the deadline, most senior first, only into days that are still open. It has a link to Leave Selection.</p>
+          ) : (
+            <p><b>{plural(toEmail, "person", "people")}</b> will get an email from Station Insight asking them to select their leave by <b>{longDate(s.deadline)}</b>, with a link to Leave Selection.</p>
+          )}
+          <p className="small">Subject: &ldquo;{noticeSubject(s.deadline, passed)}&rdquo;</p>
           {noEmail ? <p><b>{noEmail}</b> {noEmail === 1 ? "has" : "have"} no email on the Station Insight roster and will not get one. Tell them another way.</p> : null}
           <p className="muted small">Only members on the leave roster who have not saved a selection are emailed. It cannot be sent again for 5 minutes.</p>
         </>
@@ -110,6 +120,7 @@ export function DeadlineCard({ state, canWrite }: { state: AdminState; canWrite:
             : !s.deadline ? "Set a deadline first."
             : s.locked ? <>Selections are closed, so members cannot select leave now. Reopen selections on the <a href="/#/admin">Administration</a> page before sending the deadline notification.</>
             : !waiting.length ? "No one is waiting to be reminded."
+            : s.deadlinePassed ? "Emails the members above, through Station Insight, only when you click. The deadline has passed, so the email says so and that a late request is still accepted."
             : "Emails the members above, through Station Insight. Only when you click."}
         </span>
       </div>

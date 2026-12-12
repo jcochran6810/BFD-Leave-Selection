@@ -2,7 +2,8 @@
 // The open-slot round (decision V4): after results are posted, waiting requests are placed
 // with the ORIGINAL rules (public/js/rules.js assign, unchanged) into the slots that are left,
 // never moving a posted award. Group 1: new selections after an approved shift change.
-// Group 2: late requests, by when they were saved. Each group is saved on its own and the
+// Group 2: late requests, most senior first, in the same order Sort and assign uses (when a
+// request was saved does not decide anything). Each group is saved on its own and the
 // database checks every award again (leave_selection.save_round).
 import { leave } from "@/lib/leave-client";
 import { loadRules } from "@/lib/browser-scripts";

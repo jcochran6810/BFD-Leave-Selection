@@ -30,6 +30,12 @@ dialog.modal textarea { width: 100%; min-height: 80px; }
 .table-wrap { position: relative; }
 /* Awards & changes: eight columns; let the long cells wrap so Remove stays in view at 1280px. */
 .table.awards-table td { white-space: normal; }
+/* Shift changes decided: every cell wraps and the row's action sits under its decision, so
+   the table fits its card at 1280px; on a phone it scrolls inside .table-wrap, not the page. */
+.table.fit-table th, .table.fit-table td { white-space: normal; }
+.table.fit-table td.decision-cell { min-width: 180px; }
+.table .cell-action { margin-top: 6px; }
+.table .nowrap { white-space: nowrap; }   /* "B-Battalion" never breaks at its hyphen */
 .table td.over { background: #fde9d9 !important; font-weight: 700; white-space: normal; }
 .table td.blocked-cell { background: #7f7f7f !important; color: #fff; font-weight: 700; }
 .table tbody th { background: transparent; color: var(--ink); font-weight: 600; padding: 7px 10px; border-bottom: 1px solid var(--line); }

@@ -95,10 +95,27 @@ describe("the site's requests", () => {
     expect(request.safeParse({ action: "saveRound", kind: "late", requests: [], awards: [], review: [], denied: [] }).success).toBe(false);
     expect(request.safeParse({ action: "addAward", firefighterId: "4401", date: "2027-02-03", code: "V", note: "", overCap: false }).success).toBe(false);
     expect(request.safeParse({ action: "addAward", firefighterId: FF, date: "2027-02-03", code: "P", note: "", overCap: false }).success).toBe(false);
-    expect(request.safeParse({ action: "removeAward", awardId: 42, reason: "   " }).success).toBe(false);
     expect(request.safeParse({ action: "removeAward", awardId: -1, reason: "x" }).success).toBe(false);
     expect(request.safeParse({ action: "requestOpenDay", date: "2027-02-05", code: "SV" }).success).toBe(false);
     expect(request.safeParse({ action: "myLeave" }).success).toBe(false); // read by the My leave page on the server
+  });
+
+  it("notes and reasons are trimmed; blank space alone goes to the database as empty, which answers in plain words", () => {
+    // a removal reason of only blank space is not "unreadable": the database refuses it ("Give a reason for removing this award.")
+    for (const reason of ["   ", "\t\n ", ""]) {
+      const r = request.safeParse({ action: "removeAward", awardId: 42, reason });
+      expect(r.success, JSON.stringify(reason)).toBe(true);
+      expect(toRpc(r.data!, DEPT).args.p_reason).toBe("");
+    }
+    const removal = request.parse({ action: "removeAward", awardId: 42, reason: "  Entered by mistake \n" });
+    expect(toRpc(removal, DEPT).args.p_reason).toBe("Entered by mistake");
+    const special = request.parse({ action: "addAward", firefighterId: FF, date: "2027-02-03", code: "V", note: " \t ", overCap: true });
+    expect(toRpc(special, DEPT).args.p_note).toBe("");
+    expect(toRpc(request.parse({ action: "approveRelease", firefighterId: FF, effective: "", note: "  Moved to B  " }), DEPT).args.p_note).toBe("Moved to B");
+    expect(toRpc(request.parse({ action: "dismissShiftChange", firefighterId: FF, note: "\n" }), DEPT).args.p_note).toBe("");
+    // the 300-character limit counts what is left after trimming
+    expect(request.safeParse({ action: "removeAward", awardId: 42, reason: `  ${"x".repeat(300)}  ` }).success).toBe(true);
+    expect(request.safeParse({ action: "removeAward", awardId: 42, reason: "x".repeat(301) }).success).toBe(false);
   });
 
   it("the deadline notice's database functions are never reachable through /api/leave (only Station Insight calls them)", () => {

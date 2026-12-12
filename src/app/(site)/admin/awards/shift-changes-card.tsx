@@ -4,29 +4,34 @@
 // release (from an effective date; earlier days stay the member's) or keeps the awards.
 // After an approved release the member may make a new selection on My leave (V6), and a
 // special instance over the 5 allowed slots may be added for them (owner D).
+//
+// What an action did is said once, for the whole card, in one live region outside the list:
+// an approved or kept change leaves the list when the page reads its data again, and a
+// message inside its row would go with it.
 import { useState } from "react";
 import { leave } from "@/lib/leave-client";
 import { fmt, fmtShort, when } from "@/lib/dates";
 import type { AdminState } from "@/lib/v2-types";
-import { Message, plural, useAction, useConfirm } from "../../ui";
+import { Message, plural, useAction, useConfirm, type Msg } from "../../ui";
 
 type Change = AdminState["shiftChanges"][number];
+type Action = ReturnType<typeof useAction>;
 const RESELECTION = { none: "", waiting: "New selection not made yet", submitted: "New selection waiting for the round", processed: "New selection placed in a round" } as const;
 
 function to(c: { toBattalion: string | null; toShift: string }) {
   return c.toBattalion ? `${c.toBattalion}-Battalion` : c.toShift;
 }
 
-function ChangeRow({ c, today, canWrite }: { c: Change; today: string; canWrite: boolean }) {
+function ChangeRow({ c, today, canWrite, action, say }: { c: Change; today: string; canWrite: boolean; action: Action; say: (m: Msg) => void }) {
   const [effective, setEffective] = useState(today);
   const [note, setNote] = useState("");
-  const { busy, msg, setMsg, run } = useAction();
+  const { busy, run } = action;
   const [dialog, confirm] = useConfirm();
   const released = c.awards.filter((a) => !effective || a.date >= effective);
   const id = `sc-${c.firefighterId}`;
 
   async function approve() {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(effective)) { setMsg({ kind: "error", text: "Enter the date the new shift takes effect." }); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effective)) { say({ kind: "error", text: `Enter the date ${c.name}'s new shift takes effect.` }); return; }
     const yes = await confirm({
       title: `Approve the release for ${c.name}?`,
       body: (
@@ -76,7 +81,6 @@ function ChangeRow({ c, today, canWrite }: { c: Change; today: string; canWrite:
         <button type="button" className="btn btn-red" disabled={busy || !canWrite} onClick={() => void approve()}>Approve release ({released.length})</button>
         <button type="button" className="btn" disabled={busy || !canWrite} onClick={() => void keep()}>Keep the awards</button>
       </div>
-      <Message msg={msg} />
       {dialog}
     </li>
   );
@@ -85,31 +89,40 @@ function ChangeRow({ c, today, canWrite }: { c: Change; today: string; canWrite:
 export function ShiftChangesCard({ state, canWrite, onSpecial }: { state: AdminState; canWrite: boolean; onSpecial: (badge: string) => void }) {
   const tz = state.settings.timezone;
   const memberOnRoster = (badge: string) => !!state.memberIds[badge];
+  const action = useAction();
   return (
     <section className="card" aria-labelledby="shift-changes">
       <h2 id="shift-changes">Shift changes <span className={`pill ${state.shiftChanges.length ? "pill-warn" : ""}`}>{state.shiftChanges.length}</span></h2>
       <p className="muted">Members whose roster shift in Station Insight no longer matches the battalion of their awarded days. Approving the release frees those days from the effective date on; the member can then make a new selection. Keeping the awards changes nothing.</p>
+      <Message msg={action.msg} />
       {state.shiftChanges.length ? (
-        <ul className="plain">{state.shiftChanges.map((c) => <ChangeRow key={c.firefighterId} c={c} today={state.settings.today} canWrite={canWrite} />)}</ul>
+        <ul className="plain">{state.shiftChanges.map((c) => (
+          <ChangeRow key={c.firefighterId} c={c} today={state.settings.today} canWrite={canWrite} action={action} say={action.setMsg} />
+        ))}</ul>
       ) : <p className="muted">No shift changes are waiting.</p>}
 
       {state.shiftChangeHistory.length ? (
         <>
           <h3>Decided this period</h3>
-          <div className="table-wrap"><table className="table">
-            <thead><tr><th scope="col">Decided</th><th scope="col">Member</th><th scope="col">Change</th><th scope="col">Decision</th><th scope="col">New selection</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
+          {/* Five columns that wrap, with the special-instance action under the decision it
+              belongs to: the table fits its card at 1280px, and scrolls inside its own box
+              (never the page) on a phone. */}
+          <div className="table-wrap"><table className="table fit-table">
+            <caption className="visually-hidden">Shift changes decided this period</caption>
+            <thead><tr><th scope="col">Decided</th><th scope="col">Member</th><th scope="col">Change</th><th scope="col">Decision</th><th scope="col">New selection</th></tr></thead>
             <tbody>{[...state.shiftChangeHistory].reverse().map((h) => (
               <tr key={h.id}>
                 <td>{when(h.decidedAt, tz)}</td>
                 <td>{h.name} ({h.badge || "no badge"})</td>
-                <td>{h.fromBattalion}-Battalion → {to(h)}</td>
-                <td className="wrap-cell">{h.decision === "approved"
+                <td><span className="nowrap">{h.fromBattalion}-Battalion</span> → <span className="nowrap">{to(h)}</span></td>
+                <td className="decision-cell">{h.decision === "approved"
                   ? `Released ${plural(h.awards, "day")} from ${h.effectiveDate ? fmtShort(h.effectiveDate) : "—"}`
-                  : `Kept ${plural(h.awards, "day")}`}{h.note ? ` · ${h.note}` : ""}</td>
+                  : `Kept ${plural(h.awards, "day")}`}{h.note ? ` · ${h.note}` : ""}
+                  {h.decision === "approved" && canWrite && memberOnRoster(h.badge)
+                    ? <div className="cell-action"><button type="button" className="btn btn-sm" onClick={() => onSpecial(h.badge)}
+                        aria-label={`Add a special instance over the 5 allowed slots for ${h.name}`}>Add a special instance over the 5 allowed slots</button></div>
+                    : null}</td>
                 <td>{RESELECTION[h.reselection]}</td>
-                <td className="wrap-cell">{h.decision === "approved" && canWrite && memberOnRoster(h.badge)
-                  ? <button type="button" className="btn btn-sm" onClick={() => onSpecial(h.badge)}>Add a special instance over the 5 allowed slots</button>
-                  : null}</td>
               </tr>
             ))}</tbody>
           </table></div>

@@ -208,6 +208,13 @@ language sql stable set search_path = '' as $$
   select to_char(p at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 $$;
 
+-- A note or reason as typed: without the blank space around it (spaces, tabs, line breaks),
+-- at most 300 characters. Blank space alone is no note, so a required reason refuses it.
+create function leave_selection_private.note_text(p text) returns text
+language sql immutable set search_path = '' as $$
+  select left(regexp_replace(coalesce(p, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g'), 300)
+$$;
+
 -- The department's time zone (Station Insight's departments.timezone); Central if unreadable.
 create function leave_selection_private.dept_tz(p_department uuid) returns text
 language plpgsql stable security definer set search_path = '' as $$
@@ -427,6 +434,27 @@ language sql stable security definer set search_path = '' as $$
     'ptoDenied', coalesce((select draw.j -> 'ptoDenied' from draw), '[]')
                 || coalesce((select jsonb_agg((x - 'ff') || jsonb_build_object('badge', coalesce(b.badge, '')) order by rd.id, o)
                                from rd cross join jsonb_array_elements(rd.denied) with ordinality x(x, o) left join b on b.firefighter_id::text = x ->> 'ff'), '[]'))
+$$;
+
+-- What a MEMBER is shown of their own outcomes in ledger results (p_res, the shape above):
+-- their chief-review and denied entries, less what has since been put right. A PTO day
+-- denied earlier is left out once the member holds a live award that day (an award added
+-- by hand, an open day, a later round; over the cap or not, which is never said); a
+-- seniority vacation referred to the chief is left out once the member holds live SV.
+-- Administrators still see every outcome as it was decided (admin_state, the calendar).
+create function leave_selection_private.member_outcomes(p_department uuid, p_firefighter uuid, p_badge text, p_res jsonb) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  with st as (select * from leave_selection_private.settings_of(p_department)),
+  live as (select a.day, a.code from leave_selection.awards a cross join st
+            where a.department_id = p_department and a.period_start = st.period_start and a.period_end = st.period_end
+              and a.firefighter_id = p_firefighter and a.status = 'awarded')
+  select jsonb_build_object(
+    'svReview', case when exists (select 1 from live where live.code = 'SV') then '[]'::jsonb
+                     else coalesce((select jsonb_agg(x order by o) from jsonb_array_elements(coalesce(p_res -> 'svReview', '[]')) with ordinality x(x, o)
+                                     where x ->> 'badge' = p_badge), '[]') end,
+    'ptoDenied', coalesce((select jsonb_agg(x order by o) from jsonb_array_elements(coalesce(p_res -> 'ptoDenied', '[]')) with ordinality x(x, o)
+                            where x ->> 'badge' = p_badge
+                              and not exists (select 1 from live where live.day = leave_selection_private.iso_date(x ->> 'date'))), '[]'))
 $$;
 
 -- V1: the first "Post results to members" for the current period. Copies the saved draw
@@ -734,7 +762,9 @@ end;
 $$;
 
 -- A member's results. 0004: once final, read from the ledger (over-the-cap awards appear
--- as ordinary awards, never labelled), with the draw's and every round's outcomes.
+-- as ordinary awards, never labelled), with the draw's and every round's outcomes, less
+-- those put right since (a denied day now awarded, SV referred to the chief now given:
+-- member_outcomes), so a day is never both "awarded" and "not awarded".
 create or replace function leave_selection.results(p_department uuid, p_badge text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -744,6 +774,7 @@ declare
   res jsonb;
   v_review jsonb;
   v_final boolean;
+  v_mine jsonb;
 begin
   perform leave_selection_private.require_member(p_department);
   st := leave_selection_private.settings_of(p_department);
@@ -756,7 +787,13 @@ begin
     raise exception '%', leave_selection_private.not_yours() using errcode = '42501';
   end if;
   select * into s from leave_selection.submissions where department_id = p_department and firefighter_id = v.firefighter_id;
-  select x into v_review from jsonb_array_elements(res -> 'svReview') with ordinality x(x, o) where x ->> 'badge' = v.member ->> 'badge' order by o desc limit 1;
+  -- once final, the member's own outcomes less what has since been put right (member_outcomes)
+  v_mine := case when v_final then leave_selection_private.member_outcomes(p_department, v.firefighter_id, v.member ->> 'badge', res)
+                 else jsonb_build_object('svReview', coalesce((select jsonb_agg(x order by o) from jsonb_array_elements(res -> 'svReview') with ordinality x(x, o)
+                                                                where x ->> 'badge' = v.member ->> 'badge'), '[]'),
+                                         'ptoDenied', coalesce((select jsonb_agg(x order by o) from jsonb_array_elements(res -> 'ptoDenied') with ordinality x(x, o)
+                                                                where x ->> 'badge' = v.member ->> 'badge'), '[]')) end;
+  v_review := v_mine -> 'svReview' -> -1;
   return jsonb_build_object(
     'published', true, 'member', v.member, 'submitted', s.firefighter_id is not null,
     'svDeclined', coalesce(s.sv_declined, false),
@@ -769,8 +806,7 @@ begin
                              and a.firefighter_id = v.firefighter_id and a.status = 'awarded'), '[]')
               else coalesce((select jsonb_agg(x order by x ->> 'date' collate "C") from jsonb_array_elements(res -> 'awards') x
                               where x ->> 'badge' = v.member ->> 'badge'), '[]') end,
-    'denied', coalesce((select jsonb_agg(x order by o) from jsonb_array_elements(res -> 'ptoDenied') with ordinality x(x, o)
-                         where x ->> 'badge' = v.member ->> 'badge'), '[]'),
+    'denied', v_mine -> 'ptoDenied',
     'svReview', v_review ->> 'reason');
 end;
 $$;
@@ -1332,7 +1368,7 @@ declare
   v_shift text;
   v_ids bigint[];
   v_id bigint;
-  v_note text := left(btrim(coalesce(p_note, '')), 300);
+  v_note text := leave_selection_private.note_text(p_note);
 begin
   perform leave_selection_private.require_admin(p_department, true);
   perform leave_selection_private.lock_department(p_department);
@@ -1404,7 +1440,7 @@ begin
   insert into leave_selection.shift_changes (department_id, period_start, period_end, firefighter_id, from_battalion, to_battalion, to_shift,
                                              decision, award_ids, note, decided_by)
   values (p_department, st.period_start, st.period_end, p_firefighter, v_from, v_to, v_shift, 'dismissed', v_ids,
-          left(btrim(coalesce(p_note, '')), 300), leave_selection_private.actor_id())
+          leave_selection_private.note_text(p_note), leave_selection_private.actor_id())
   returning id into v_id;
   perform leave_selection_private.write_audit(p_department, 'shift_change_dismissed', 'firefighter', p_firefighter::text,
     jsonb_build_object('shift_change_id', v_id, 'from', v_from, 'to', v_to, 'to_shift', v_shift, 'kept', cardinality(v_ids)));
@@ -1420,7 +1456,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   st leave_selection.settings;
   v_day date := leave_selection_private.iso_date(btrim(coalesce(p_day, '')));
-  v_note text := left(btrim(coalesce(p_note, '')), 300);
+  v_note text := leave_selection_private.note_text(p_note);
   v_over boolean := coalesce(p_over_cap, false);
   v_e text;
   v_id bigint;
@@ -1465,7 +1501,7 @@ $$;
 create function leave_selection.remove_award(p_department uuid, p_award bigint, p_reason text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
-  v_reason text := left(btrim(coalesce(p_reason, '')), 300);
+  v_reason text := leave_selection_private.note_text(p_reason);
   a leave_selection.awards;
 begin
   perform leave_selection_private.require_admin(p_department, true);
@@ -1486,9 +1522,13 @@ $$;
 -- V3: called by Station Insight as the administrator who clicked "Send deadline notification".
 -- Returns the eligible members (active, on an A/B/C shift, no roster problems) with no
 -- selection saved, and records that a notice is being sent (a second one within 5 minutes
--- is refused). Sends nothing itself.
+-- is refused). Sends nothing itself. deadline_passed says whether the deadline day has
+-- ended in the department's time zone (the same moment that makes a selection late), so
+-- Station Insight words the email truthfully without working out a time zone itself: a
+-- notice may still be sent after the deadline, because a late request is still accepted.
 create function leave_selection.deadline_notice_recipients(p_department uuid)
-returns table (firefighter_id uuid, first_name text, last_name text, email text, deadline date, period_label text, link text)
+returns table (firefighter_id uuid, first_name text, last_name text, email text, deadline date, period_label text, link text,
+               deadline_passed boolean)
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 declare
@@ -1496,6 +1536,7 @@ declare
   v_ids uuid[];
   v_no_email int;
   v_label text;
+  v_passed boolean;
 begin
   perform leave_selection_private.require_admin(p_department, true);
   perform leave_selection_private.lock_department(p_department);
@@ -1529,17 +1570,18 @@ begin
   if cardinality(v_ids) = 0 then
     raise exception 'Everyone on the leave roster has saved a selection. There is no one to notify.' using errcode = '22023';
   end if;
+  v_passed := coalesce(now() >= leave_selection_private.late_after(p_department), false);
   insert into leave_selection.deadline_notices (department_id, period_start, period_end, deadline, recipients, no_email, started_by)
   values (p_department, st.period_start, st.period_end, st.deadline, v_ids, v_no_email, leave_selection_private.actor_id());
   perform leave_selection_private.write_audit(p_department, 'deadline_notice_started', 'settings', 'deadline',
-    jsonb_build_object('recipients', cardinality(v_ids), 'no_email', v_no_email, 'deadline', st.deadline));
+    jsonb_build_object('recipients', cardinality(v_ids), 'no_email', v_no_email, 'deadline', st.deadline, 'deadline_passed', v_passed));
   v_label := case when st.period_start = make_date(extract(year from st.period_start)::int, 1, 1)
                        and st.period_end = make_date(extract(year from st.period_start)::int, 12, 31)
                   then extract(year from st.period_start)::int::text
                   else leave_selection_private.fmt_short(st.period_start) || ' – ' || leave_selection_private.fmt_short(st.period_end) end;
   return query
     select f.id, btrim(coalesce(f.first_name, '')), btrim(coalesce(f.last_name, '')), nullif(btrim(f.email), ''),
-           st.deadline, v_label, 'https://bfdleave.stationinsight.com/'::text
+           st.deadline, v_label, 'https://bfdleave.stationinsight.com/'::text, v_passed
       from unnest(v_ids) with ordinality u(id, o)
       join public.firefighters f on f.id = u.id
      order by u.o;
@@ -1604,6 +1646,7 @@ declare
   rs leave_selection.reselections;
   s leave_selection.submissions;
   v_draw jsonb;
+  v_mine jsonb;
 begin
   v_show := v_final and st.published;
   select x.* into r from leave_selection_private.roster(p_department) x where x.firefighter_id = v_ff;
@@ -1619,6 +1662,7 @@ begin
   end if;
   select * into s from leave_selection.submissions x where x.department_id = p_department and x.firefighter_id = v_ff;
   v_draw := case when v_show then leave_selection_private.ledger_results_json(p_department) end;
+  v_mine := case when v_show then leave_selection_private.member_outcomes(p_department, v_ff, r.badge, v_draw) end;
   return jsonb_build_object(
     'member', jsonb_build_object('badge', r.badge, 'name', trim(r.first_name || ' ' || r.last_name), 'battalion', r.battalion, 'rank', r.rank),
     'tier', v_tier,
@@ -1649,10 +1693,12 @@ begin
                       and not exists (select 1 from leave_selection.awards a
                                        where a.department_id = p_department and a.period_start = st.period_start and a.period_end = st.period_end
                                          and a.firefighter_id = v_ff and a.day = d.d and a.status = 'awarded')), '[]') else '[]'::jsonb end,
+    -- what could not be awarded, less what has since been put right (member_outcomes): a
+    -- day the member now holds is only ever shown as awarded leave
     'outcomes', case when v_show then jsonb_build_object(
-                  'svReview', coalesce((select jsonb_agg(x ->> 'reason') from jsonb_array_elements(v_draw -> 'svReview') x where x ->> 'badge' = r.badge), '[]'),
-                  'denied', coalesce((select jsonb_agg(jsonb_build_object('date', x ->> 'date', 'code', x ->> 'code', 'reason', x ->> 'reason'))
-                                        from jsonb_array_elements(v_draw -> 'ptoDenied') x where x ->> 'badge' = r.badge), '[]'))
+                  'svReview', coalesce((select jsonb_agg(x ->> 'reason' order by o) from jsonb_array_elements(v_mine -> 'svReview') with ordinality x(x, o)), '[]'),
+                  'denied', coalesce((select jsonb_agg(jsonb_build_object('date', x ->> 'date', 'code', x ->> 'code', 'reason', x ->> 'reason') order by o)
+                                        from jsonb_array_elements(v_mine -> 'ptoDenied') with ordinality x(x, o)), '[]'))
                 else jsonb_build_object('svReview', '[]'::jsonb, 'denied', '[]'::jsonb) end,
     'reselection', case when sc.id is null then jsonb_build_object('open', false)
       else jsonb_build_object('open', true, 'battalion', r.battalion, 'effectiveDate', to_char(sc.effective_date, 'YYYY-MM-DD'),

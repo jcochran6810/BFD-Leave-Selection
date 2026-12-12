@@ -22,8 +22,15 @@ Where: **Administration → Awards & changes** (`/admin/awards`). Members use **
 - The button is on Awards & changes, once a deadline is set and until results are posted. It
   shows who has not saved a selection and how many of them have **no email on the Station
   Insight roster** (tell those people another way).
-- Click it, read the confirmation (how many get an email, how many have none), and confirm. Station
-  Insight sends one email per member: "Select your leave by …", with the link to Leave Selection.
+- Click it, read the confirmation (how many get an email, how many have none, and which email goes
+  out), and confirm. Station Insight sends one email per member, with the link to Leave Selection:
+  - until the end of the deadline day: "Select your leave by …";
+  - after it (the notice can still be sent, because a late request is still accepted): "Leave
+    selection: the deadline was …", saying that the deadline has passed, that a late request is
+    still accepted, and that late requests are filled after everyone who met the deadline, most
+    senior first, only into days that are still open.
+  Leave Selection tells Station Insight whether the deadline has passed (the department's time
+  zone, the same moment that makes a selection late).
 - Not while selections are closed: the email asks members to select their leave, so reopen
   selections on the Administration page first.
 - "No email" means no address a mail server can take on the roster (blank, or not an address),
@@ -58,7 +65,10 @@ past is denied, "Already past"). It never bumps anyone.
 
 Each group is saved on its own; the awards are final as soon as they are saved, and members see
 them on My leave. What could not be awarded (SV for chief review, PTO days denied, and why) is
-listed with the round and shown to the member.
+listed with the round and shown to the member, until it is put right: once the member holds a day
+that was denied (added by hand, an open day, a later round), they see that day only as awarded
+leave, and SV referred to the chief is no longer shown to them once they hold seniority vacation.
+Administrators keep seeing every decision as it was made.
 
 To take a late request after results are posted, reopen selections on the Administration page;
 members who never saved a selection can then submit, and they wait for the next round.

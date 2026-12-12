@@ -119,7 +119,10 @@ function deadlineNotice(body, claims) {
   const results = people.map((p) => ({ firefighter_id: p.firefighter_id, status: deliverable(p.email) ? "sent" : "no_email" }));
   const rec = rpc("record_deadline_notice", { p_department: dept, p_results: results }, claims);
   const n = (st) => results.filter((r) => r.status === st).length;
-  console.log(`deadline notice (local, no email sent): ${results.length} member(s), ${n("sent")} would be emailed, ${n("no_email")} without an address`);
+  // the subject Station Insight would use: Leave Selection says whether the deadline has passed
+  const day = new Date(`${people[0].deadline}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const subject = people[0].deadline_passed === true ? `Leave selection: the deadline was ${day}` : `Select your leave by ${day}`;
+  console.log(`deadline notice (local, no email sent): ${results.length} member(s), ${n("sent")} would be emailed, ${n("no_email")} without an address; subject "${subject}"`);
   return { status: 200, body: { ok: true, total: results.length, sent: n("sent"), failed: 0, no_email: n("no_email"), withheld: 0, recorded: rec.status === 200,
     ...(rec.status === 200 ? {} : { warning: "The send finished, but Leave Selection could not record who was reminded." }) } };
 }

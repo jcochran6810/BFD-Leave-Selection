@@ -6,7 +6,10 @@ const badge = z.string().trim().max(10);
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const isoOrEmpty = z.union([iso, z.literal("")]);
 const uuid = z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/);
-const note = z.string().max(300);
+// A note or reason: trimmed here, and blank space alone reaches the database as "", which
+// refuses it in its own plain words where one is required ("Give a reason for removing this
+// award.") rather than "That request could not be read.".
+const note = z.string().trim().max(300);
 const svChoices = z.array(z.array(z.string().max(12)).max(6)).max(10);
 const ptoDays = z.array(z.object({ date: z.string().max(12), code: z.string().max(4).optional() }).strict()).max(200);
 
@@ -46,7 +49,7 @@ export const request = z.discriminatedUnion("action", [
   z.object({ action: z.literal("approveRelease"), firefighterId: uuid, effective: isoOrEmpty, note }).strict(),
   z.object({ action: z.literal("dismissShiftChange"), firefighterId: uuid, note }).strict(),
   z.object({ action: z.literal("addAward"), firefighterId: uuid, date: iso, code: z.enum(["SV", "V", "H"]), note, overCap: z.boolean() }).strict(),
-  z.object({ action: z.literal("removeAward"), awardId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), reason: z.string().trim().min(1).max(300) }).strict(),
+  z.object({ action: z.literal("removeAward"), awardId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), reason: note }).strict(),
   z.object({
     action: z.literal("submitReselection"), badge, sv: svChoices, pto: ptoDays,
     svDeclined: z.boolean().optional(), svFewer: z.boolean().optional(),
