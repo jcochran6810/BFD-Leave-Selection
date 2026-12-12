@@ -228,7 +228,7 @@ select lst.as_owner();
 select lst.ok((select count(*) from leave_selection.submissions) = 0 and (select count(*) from leave_selection.submission_history where event = 'cleared') = 2, 'cleared selections kept in history');
 select lst.ok(lst.err('update leave_selection.audit_logs set action = ''x''') like 'The Leave Selection history cannot be changed%', 'audit is append-only, even for the owner');
 select lst.ok(lst.err('delete from leave_selection.submission_history') like 'The Leave Selection history cannot be changed%', 'selection history is append-only');
-select lst.ok((select array_agg(distinct action order by action) from leave_selection.audit_logs) = array['days_blocked','period_set','selection_submitted','selections_cleared','setting_changed','sort_and_assign_saved'], 'every change was audited');
+select lst.ok((select array_agg(a order by a collate "C") from (select distinct action as a from leave_selection.audit_logs) x) = array['days_blocked','period_set','selection_submitted','selections_cleared','setting_changed','sort_and_assign_saved'], 'every change was audited');
 select lst.as_owner();
 select lst.ok(leave_selection_private.batt_on('2027-01-06') = 'A' and leave_selection_private.is_day1('2027-01-06'), 'rotation: A tour starts 2027-01-06');
 reset role;

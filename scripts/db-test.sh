@@ -7,12 +7,16 @@ cd "$(dirname "$0")/.."
 export PGHOST="${PGHOST:-/tmp}" PGPORT="${PGPORT:-5433}" PGUSER="${PGUSER:-postgres}"
 case "$PGHOST" in /*|localhost|127.0.0.1) ;; *) echo "Refusing to run against non-local host $PGHOST" >&2; exit 2 ;; esac
 PSQL=(psql -q -X -v ON_ERROR_STOP=1)
+# Sort and compare text exactly as the Station Insight database does (ICU, en-US). A
+# server's own default can differ: CI's postgres image sorts "selections_cleared" before
+# "selection_submitted"; Station Insight sorts it after.
+LIKE_PRODUCTION="template template0 locale_provider icu icu_locale 'en-US' locale 'C.UTF-8'"
 
 PARITY="$(mktemp)"; trap 'rm -f "$PARITY"' EXIT
 node scripts/gen-rules-parity.mjs "${LS_PARITY_CASES:-8000}" > "$PARITY"
 
 fresh() {
-  "${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub" >/dev/null
+  "${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
   "${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql >/dev/null
   "${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
   local m
@@ -30,7 +34,7 @@ done
 echo "  Σ ledger: every migration recorded"
 
 # 0002 refuses (and records nothing) where Baytown or its South Command is missing
-"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub" >/dev/null
+"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
 "${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql >/dev/null
 "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0001_foundation.sql >/dev/null
 if "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0002_baytown.sql >/dev/null 2>&1; then
