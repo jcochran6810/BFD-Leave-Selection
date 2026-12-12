@@ -36,7 +36,8 @@ create table public.profiles (id uuid primary key references auth.users, email t
 create table public.departments (
   id uuid primary key default gen_random_uuid(), name text not null, slug text not null unique,
   subscription_status public.subscription_status not null default 'trialing', active boolean not null default true,
-  sign_in_code text unique);
+  sign_in_code text unique,
+  timezone text not null default 'America/Chicago');   -- as in Station Insight; Leave Selection reads it since 0004
 create table public.department_members (
   id uuid primary key default gen_random_uuid(), department_id uuid not null references public.departments on delete cascade,
   user_id uuid not null references auth.users, role public.department_role not null default 'member',

@@ -25,6 +25,15 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       date and rank date from the roster row (`firefighters.hire_date`, `firefighters.rank_date`)
       instead of the staffing profile. It refuses, changing nothing, if 0404 is not applied yet.
       Same dates as before for every member (0404 keeps the profile equal to the roster).
+- [ ] Apply `0004_awards_and_changes.sql` (as `leave_selection_awards_and_changes`) AFTER 0003:
+      the awards ledger (posting results the first time makes them final), the selection
+      deadline (read in the department's time zone, `departments.timezone`) and its notice,
+      open-slot rounds, shift-change release and reselection, open days, manual and
+      over-the-cap awards. Station Insight managers with Leave Selection in their module access
+      also administer. It refuses, changing nothing, if 0003 is not applied or Station Insight
+      has no `departments.timezone`. Apply it together with the site release that has the
+      Awards & changes and My leave pages: once results are posted they are final, and later
+      changes are made there (the current pages keep working, with the same calls).
 - [ ] Data API → exposed schemas: add `leave_selection` only. Never `leave_selection_private`.
       (Supabase › Project Settings › Data API › Exposed schemas.) Without it the site answers
       "not open to you" for everyone.

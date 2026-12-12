@@ -250,12 +250,15 @@ select lst.as_user(1);
 select lst.ok(lst.err('select * from leave_selection.submissions') like 'permission denied%', 'tables are not reachable directly');
 select lst.ok(lst.err('select leave_selection_private.is_admin(''11111111-1111-1111-1111-111111111111'')') like 'permission denied%', 'private schema not reachable');
 select lst.ok(lst.err('select leave_selection_private.check_submission(''A'', ''2020-01-01'', ''[]'', ''[]'', ''2027-01-01'', ''2027-12-31'', true, ''{}'', false)') like 'permission denied%', 'private rules not callable');
+-- Posting made the 2027 results final (0004), so clearing waits for a new selection year.
+select lst.ok(lst.err($q$select leave_selection.clear_selections('11111111-1111-1111-1111-111111111111')$q$) like 'Results are posted and final.%', 'posted results are final: clearing refused');
+select lst.ok(leave_selection.set_period(:bay, '2028-01-01', '2028-12-31'), 'a new selection year');
 select lst.ok(leave_selection.clear_selections(:bay), 'admin clears selections');
 select lst.as_owner();
 select lst.ok((select count(*) from leave_selection.submissions) = 0 and (select count(*) from leave_selection.submission_history where event = 'cleared') = 2, 'cleared selections kept in history');
 select lst.ok(lst.err('update leave_selection.audit_logs set action = ''x''') like 'The Leave Selection history cannot be changed%', 'audit is append-only, even for the owner');
 select lst.ok(lst.err('delete from leave_selection.submission_history') like 'The Leave Selection history cannot be changed%', 'selection history is append-only');
-select lst.ok((select array_agg(a order by a collate "C") from (select distinct action as a from leave_selection.audit_logs) x) = array['days_blocked','period_set','selection_submitted','selections_cleared','setting_changed','sort_and_assign_saved'], 'every change was audited');
+select lst.ok((select array_agg(a order by a collate "C") from (select distinct action as a from leave_selection.audit_logs) x) = array['days_blocked','period_set','results_finalized','selection_submitted','selections_cleared','setting_changed','sort_and_assign_saved'], 'every change was audited');
 select lst.as_owner();
 select lst.ok(leave_selection_private.batt_on('2027-01-06') = 'A' and leave_selection_private.is_day1('2027-01-06'), 'rotation: A tour starts 2027-01-06');
 reset role;
