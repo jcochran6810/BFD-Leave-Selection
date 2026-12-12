@@ -21,6 +21,9 @@ Baytown Fire Department's annual leave selection, as a Station Insight module at
   The app holds no service-role key; every request runs as the signed-in person and the database
   functions decide. Every submission is checked in the database by a port of the original
   `rules.js`, proven identical on tens of thousands of generated cases.
+- **Patrick keeps working in his own repository.** Every hour this repository picks up his latest
+  commit, runs every check and, when all pass, merges it and goes live. Who may change what:
+  `CONTRIBUTING.md`.
 
 ## Layout
 | Path | What |

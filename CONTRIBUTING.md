@@ -6,32 +6,40 @@ Map Testing.
 
 ## Two ways to make a change
 
-**A. Keep working in your own repository (`texasfirehat/bfd-leave-selection`).** Change and add
-anything there as you always have: the GitHub Pages site keeps working. To bring your latest work
-into Station Insight:
-```bash
-pnpm install
-pnpm sync:original              # your latest main (or: pnpm sync:original <commit>)
-pnpm check
-pnpm test:db
-```
-`sync:original` copies your commit into `legacy/` exactly, makes `public/` your `docs/` folder,
-and merges this project's three small edits back in (`docs/changes-from-original.md`). It prints
-what changed and anything to check. Then commit on a branch and open a pull request.
-- If you changed `rules.js`, the database's copy of the rules must change the same way:
-  `pnpm test:db` compares them on thousands of cases and shows any difference. Put the database
-  change in a new migration (below) in the same pull request.
-- If you added a function to `store.js` that the page calls, add it to
-  `public/js/store-stationinsight.js` too (`pnpm test` names it).
+**A. Keep working in your own repository (`texasfirehat/bfd-leave-selection`).** This is the
+normal way. Change and add anything there as you always have: the GitHub Pages site keeps working.
+You do not need to do anything here.
 
-**B. Change this repository directly.** Branch `feature/<short-description>`, change, `pnpm check`
-and `pnpm test:db`, pull request.
+Every hour, `.github/workflows/sync-original.yml` looks at your latest `main`. When it has
+changed, it:
+1. copies your commit into `legacy/` exactly, makes `public/` your `docs/` folder, and merges this
+   project's three small edits back in (`docs/changes-from-original.md`);
+2. runs every check: the original rules tests, lint, types, unit tests, the database tests
+   (including the database's copy of `rules.js` on thousands of cases) and a production build;
+3. opens a pull request named "Sync from texasfirehat/bfd-leave-selection …";
+4. **if every check passed, merges it**, and Vercel puts it live at bfdleave.stationinsight.com.
+
+When something does not pass, nothing goes live: the pull request stays open with the reason,
+and the owner (or Claude, for the owner) finishes it. That happens when:
+- your change and one of this project's three edits touch the same lines (a draft pull request
+  with the conflict marked);
+- you changed `rules.js` and the database's copy of the rules now disagrees (`pnpm test:db`
+  shows the difference; a new migration makes them agree, and the owner applies it);
+- you added a function to `store.js` that the page calls and `public/js/store-stationinsight.js`
+  does not have yet (`pnpm test` names it).
+
+The owner can also run it at once: Actions › "Sync from the original repository" › Run workflow
+(optionally with a commit). By hand: `pnpm sync:original [commit]`, then `pnpm check` and
+`pnpm test:db`.
+
+**B. Change this repository directly** (with write access). Branch `feature/<short-description>`,
+change, `pnpm check` and `pnpm test:db`, pull request into `main`.
 
 ## Pull requests
-1. Open it into `main` (draft while unfinished). Say: what and why, test evidence, any migration.
-2. Request the owner's review. Nothing merges or deploys without it; branch pushes never reach
-   production.
-3. The owner merges, applies any migration to the database, and deploys.
+1. Into `main` (draft while unfinished). Say: what and why, test evidence, any migration.
+2. `main` is protected as in Map Testing: a pull request and the owner's review. Only the
+   owner and the hourly sync (when every check passes) merge.
+3. Merging deploys. Database migrations are applied to production by the owner.
 
 ## Rules
 - `legacy/` is changed only by `pnpm sync:original`. Edits to `public/` beyond the three reviewed
@@ -50,8 +58,10 @@ and `pnpm test:db`, pull request.
   without your change.
 - The owner applies migrations to production.
 
-## What you do not have, by design
-Production Supabase or Vercel access, other repositories, other departments' data. Day-to-day
+## What nobody else has, by design
+Only two routes change this project: the owner's (Claude Code › GitHub › Vercel and Supabase)
+and Patrick's own repository through the sync above. No one else has production Supabase or
+Vercel access, and no department's data is in any repository. Day-to-day
 leave administration happens in the application (Admin page), not in pull requests.
 
 ## Local trial
