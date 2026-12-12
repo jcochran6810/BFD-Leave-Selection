@@ -20,12 +20,18 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       (`leave_selection_baytown`), 2026-12-12. Only the two new schemas; nothing of Station
       Insight's changed. Checked afterwards: every function, column and permission matches the
       tested copy exactly; Baytown allowed; 7 administrator rules.
+- [ ] Apply `0003_rank_date_from_roster.sql` (as `leave_selection_rank_date_from_roster`) AFTER
+      Station Insight's `0404_roster_owns_hire_and_rank_dates`: Leave Selection then reads hire
+      date and rank date from the roster row (`firefighters.hire_date`, `firefighters.rank_date`)
+      instead of the staffing profile. It refuses, changing nothing, if 0404 is not applied yet.
+      Same dates as before for every member (0404 keeps the profile equal to the roster).
 - [ ] Data API → exposed schemas: add `leave_selection` only. Never `leave_selection_private`.
       (Supabase › Project Settings › Data API › Exposed schemas.) Without it the site answers
       "not open to you" for everyone.
 - [ ] Check Baytown's roster: every shift member needs a badge (up to 4 digits), shift A/B/C and
-      hire date; captains/engineers a staffing rank date (else hire date is used). The admin page
-      lists anyone left off, with links to fix them in Station Insight.
+      hire date; captains/engineers a rank date (else hire date is used). Both dates are set on
+      the member's Station Insight roster page. The admin page lists anyone left off, with links to
+      fix them in Station Insight.
 
 ## Vercel
 - [x] Project `bfd-leave-selection`, production branch `main` (owner, 2026-12-12). First deploy

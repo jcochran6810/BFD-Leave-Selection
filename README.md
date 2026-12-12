@@ -12,8 +12,8 @@ Baytown Fire Department's annual leave selection, as a Station Insight module at
   password, checked by Station Insight; an authenticator code if the person set one up. No
   separate admin password. No fingerprint sign-in.
 - **One roster.** The roster is read live from the department's Station Insight roster — the same
-  one Station Insight, Map Testing and every other module use. Nothing is uploaded or copied: a
-  change made in Station Insight shows here at once.
+  one Station Insight, Map Testing and every other module use, hire date and rank date included.
+  Nothing is uploaded or copied: a change made in Station Insight shows here at once.
 - **Administrators** come from that roster: Battalion and Division Chiefs, Assistant Chiefs, the
   Fire Chief, the Captains assigned to South Command (one per shift), and Station Insight department
   administrators. Members select leave for their own badge only.
@@ -31,7 +31,7 @@ Baytown Fire Department's annual leave selection, as a Station Insight module at
 | `public/` | The original site (+ `js/store-stationinsight.js`, the Station Insight backend) |
 | `legacy/` | The original repository, untouched |
 | `src/` | Sign-in pages, session cookies, `/api/leave` (one database function per request) |
-| `supabase/migrations/` | `0001_foundation.sql` (schema, rules, access), `0002_baytown.sql` (Baytown + admin ranks) |
+| `supabase/migrations/` | `0001_foundation.sql` (schema, rules, access), `0002_baytown.sql` (Baytown + admin ranks), `0003_rank_date_from_roster.sql` (hire and rank dates from the roster row; needs Station Insight 0404) |
 | `supabase/tests/`, `scripts/db-test.sh` | Access tests and the rules parity test (local Postgres only) |
 | `supabase/local/`, `scripts/local-*.{sh,mjs}` | A made-up Baytown and a stand-in for Station Insight, to try it locally |
 | `docs/` | What changed from the original, owner setup checklist |
