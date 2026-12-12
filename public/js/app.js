@@ -99,6 +99,11 @@
     // Station Insight: start with the signed-in member's own badge
     if (Store.myBadge && !input.value) { input.value = Store.myBadge; input.dispatchEvent(new Event("input")); }
   }
+  // Station Insight: a promoted member (not a firefighter or paramedic) with no rank date on the roster shows
+  // "Not set" rather than the hire date the rules fall back to.
+  const rankDateText = (m, html = true) => (R.rankGroup(m.rank) !== 2 && m.rank_date === m.hire_date
+    ? (html ? '<span class="pill" title="No rank date on the roster yet; the hire date is used for PTO order.">Not set</span>' : "Not set")
+    : fmtShort(m.rank_date));
   function profileCard(m) {
     return `<section class="card"><div class="profile">
       <div class="profile-name">${esc(m.first)} ${esc(m.last)}</div>
@@ -106,7 +111,7 @@
       <div><span>Badge number</span><b>${esc(m.badge)}</b></div>
       <div><span>Rank</span><b>${esc(m.rank)}</b></div>
       <div><span>Date of hire</span><b>${fmtShort(m.hire_date)}</b></div>
-      <div><span>Date of rank</span><b>${fmtShort(m.rank_date)}</b></div>
+      <div><span>Date of rank</span><b>${rankDateText(m, false)}</b></div>
       <div><span>&nbsp;</span><a href="#/" data-restart>Not you? Start over</a></div>
     </div></section>`;
   }
@@ -720,11 +725,14 @@
           ${st.lastRun && res ? `<p class="ran">Last run ${new Date(st.lastRun).toLocaleString()}: <b>${res.awards.length}</b> leave days awarded · <b>${res.svReview.length}</b> SV for chief review · <b>${res.ptoDenied.length}</b> PTO denied</p>` : ""}</section>
         <section class="card"><h2>4 · Results</h2>
           ${res ? `<p><button class="btn btn-primary" id="calendar">Download leave calendar (Excel)</button></p>
+            <div class="row"><button class="btn" id="cal-view" aria-expanded="false" aria-controls="cal-area">View leave calendar</button>
+              <button class="btn" id="cal-print">Print leave calendar</button></div>
             <p class="muted">Sheets: Leave Calendar (dates in column A, five leave columns), Chief Review – SV, PTO Denied, Awards by Member, SV Declined, No Submission.</p>
             <div class="row"><span class="${st.published ? "ok" : ""}">${st.published ? "Members can see their results." : "Results are hidden from members."}</span>
               <button class="btn ${st.published ? "" : "btn-primary"}" id="publish">${st.published ? "Hide results" : "Post results to members"}</button></div>`
             : `<p class="muted">Available after sort and assign has run.</p>`}</section>
       </div>
+      ${res ? `<section class="card" id="cal-area" hidden></section>` : ""}
       <section class="card" id="blocked"><h2>Blocked slots <span class="pill">${blocks.length} day${blocks.length === 1 ? "" : "s"}</span></h2>
         <p class="muted">Take leave slots out of play on specific days, such as training or minimum-staffing days. Each day has ${R.MAX_PER_DAY} slots; blocking all ${R.MAX_PER_DAY} means no one can pick that day. Use “Through” to block a range of days at once. Blocking a day again replaces its earlier block.</p>
         <div class="row block-form">
@@ -754,7 +762,7 @@
         <p class="muted">Members with fewer than ${R.JUNIOR_YEARS} years of service on ${fmtShort(period.start)} rank ${R.JUNIOR_CHOICES} SV choices; everyone else ranks ${R.SENIOR_CHOICES}. Anyone may stop early and decline their remaining options.</p>
         ${members.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Name</th><th>Badge</th><th>Batt.</th><th>Rank</th><th>PTO group</th><th>Hire date</th><th>Rank date</th><th>Submitted</th><th>SV</th><th>PTO days</th></tr></thead><tbody>
           ${members.map((m, i) => { const s = db.submissions[m.badge]; return `<tr><td>${i + 1}</td><td>${esc(m.last)}, ${esc(m.first)}</td><td>${m.badge}</td><td>${m.battalion}</td><td>${esc(m.rank)}</td>
-            <td>${R.RANK_GROUP_NAMES[R.rankGroup(m.rank)]}</td><td>${fmtShort(m.hire_date)}</td><td>${fmtShort(m.rank_date)}</td>
+            <td>${R.RANK_GROUP_NAMES[R.rankGroup(m.rank)]}</td><td>${fmtShort(m.hire_date)}</td><td>${rankDateText(m)}</td>
             <td>${s ? `<span class="pill pill-ok">${new Date(s.submittedAt).toLocaleDateString()}</span>` : '<span class="pill">—</span>'}</td><td>${s ? (s.svDeclined ? '<span class="pill pill-err">Declined</span>' : `${s.sv.length} of ${R.svChoicesRequired(m, period)}`) : `<span class="muted">${R.svChoicesRequired(m, period)} to rank</span>`}</td><td>${s ? s.pto.length : ""}</td></tr>`; }).join("")}
           </tbody></table></div>` : `<p class="muted">No roster loaded yet.</p>`}</section>
       <section class="card danger"><h2>Start over</h2>
@@ -821,11 +829,67 @@
       again();
     };
     if (res) {
+      const calendarBook = async () => R.buildCalendar(await loadExcel(), db.members, res, period, new Set(Object.keys(db.submissions)),
+        Object.fromEntries(Object.entries(db.submissions).filter(([, x]) => x.svDeclined).map(([b, x]) => [b, x.submittedAt])), db.blocked);
       $("#calendar").onclick = async () => {
-        const wb = R.buildCalendar(await loadExcel(), db.members, res, period, new Set(Object.keys(db.submissions)),
-          Object.fromEntries(Object.entries(db.submissions).filter(([, x]) => x.svDeclined).map(([b, x]) => [b, x.submittedAt])), db.blocked);
+        const wb = await calendarBook();
         const label = R.periodLabel(period);
         download(wb, `BFD_Leave_Calendar_${/^\d{4}$/.test(label) ? label : `${period.start}_to_${period.end}`}.xlsx`);
+      };
+      // Station Insight: view or print the Leave Calendar sheet of that same workbook.
+      const calendarTable = async () => {
+        const rows = [];
+        (await calendarBook()).getWorksheet("Leave Calendar").eachRow((row) => rows.push(row.values.slice(1)));
+        const [head, ...days] = rows;
+        const day = (v) => (v instanceof Date
+          ? v.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "2-digit", day: "2-digit", year: "numeric" }) : esc(v));
+        return `<table class="table cal-table"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>
+          ${days.map((r) => `<tr${String(r[head.length - 1] || "")[0] === "B" ? ' style="background:#f2f2f2"' : ""}>${head.map((_, i) => {
+            const v = r[i] ?? "", text = i === 0 ? day(v) : esc(v);
+            return String(v).startsWith("BLOCKED") ? `<td style="background:#7f7f7f;color:#fff;font-weight:700">${text}</td>` : `<td>${text}</td>`;
+          }).join("")}</tr>`).join("")}</tbody></table>`;
+      };
+      $("#cal-view").onclick = async () => {
+        const area = $("#cal-area"), btn = $("#cal-view");
+        if (!area.hidden) { area.hidden = true; btn.textContent = "View leave calendar"; btn.setAttribute("aria-expanded", "false"); return; }
+        btn.disabled = true;
+        try {
+          area.innerHTML = `<h2>Leave calendar <span class="muted small">${fmtShort(period.start)} – ${fmtShort(period.end)}</span></h2>
+            <p class="muted">The same as the Leave Calendar sheet in the Excel download. Gray cells are blocked slots; shaded rows are B-Battalion days.</p>
+            <div class="table-wrap">${await calendarTable()}</div>`;
+          area.hidden = false; btn.textContent = "Hide leave calendar"; btn.setAttribute("aria-expanded", "true");
+          area.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (e) { area.innerHTML = alertBox("error", esc(e.message || "The calendar could not be built.")); area.hidden = false; }
+        btn.disabled = false;
+      };
+      $("#cal-print").onclick = async () => {
+        const btn = $("#cal-print");
+        btn.disabled = true;
+        try {
+          const table = await calendarTable();
+          $$("#cal-print-area").forEach((x) => x.remove());
+          const area = document.createElement("div");
+          area.id = "cal-print-area";
+          area.innerHTML = `<style>
+            @media screen { #cal-print-area { display: none; } }
+            @media print {
+              @page { size: landscape; margin: 0.4in; }
+              body > *:not(#cal-print-area) { display: none !important; }
+              #cal-print-area { display: block; font: 9pt Calibri, Arial, sans-serif; color: #000; }
+              #cal-print-area h1 { font-size: 13pt; margin: 0 0 6px; }
+              #cal-print-area table { width: 100%; border-collapse: collapse; }
+              #cal-print-area th, #cal-print-area td { border: 1px solid #999; padding: 2px 4px; text-align: left; }
+              #cal-print-area thead { display: table-header-group; }
+              #cal-print-area tr { break-inside: avoid; }
+              #cal-print-area tr, #cal-print-area td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            }</style>
+            <h1>Baytown Fire Department · Leave Calendar · ${esc(R.periodLabel(period))}</h1>${table}`;
+          document.body.appendChild(area);
+          const done = () => { window.removeEventListener("afterprint", done); area.remove(); };
+          window.addEventListener("afterprint", done);
+          window.print();
+        } catch (e) { alert(e.message || "The calendar could not be printed."); }
+        btn.disabled = false;
       };
       $("#publish").onclick = async () => { await Store.setSetting("published", !st.published); setFlash("ok", st.published ? "Results hidden from members." : "Results are visible to members."); again(); };
     }
