@@ -97,7 +97,6 @@ select lst.as_user(4);
 select lst.ok(not (leave_selection.me(:bay) ->> 'is_admin')::boolean, 'firefighter does not administer');
 select lst.ok(lst.err($q$select leave_selection.set_setting('11111111-1111-1111-1111-111111111111', 'locked', true)$q$) is not null, 'firefighter cannot close selections');
 select lst.ok(lst.err($q$select leave_selection.save_results('11111111-1111-1111-1111-111111111111', '{}')$q$) is not null, 'firefighter cannot save results');
-select lst.ok(lst.err($q$select leave_selection.grant_admin('11111111-1111-1111-1111-111111111111', 'a0000000-0000-0000-0000-000000000004', 'me')$q$) is not null, 'firefighter cannot make himself admin');
 select lst.as_user(5);
 select lst.ok((leave_selection.me(:bay) ->> 'is_admin')::boolean, 'Assistant Chief administers');
 select lst.as_user(10);
@@ -135,6 +134,30 @@ select lst.ok(leave_selection.submit(:bay, '4004', '[["2027-01-06","2027-01-07"]
 select lst.ok(leave_selection.submit(:bay, '4004', '[["2027-01-06"]]', '[]', false, true) -> 'errors' ->> 0 = 'SV choice 1: Seniority vacation must be exactly 2 or 4 shifts.', 'bad block refused');
 select lst.ok(leave_selection.submit(:bay, '4004', '[["2027-13-02","2027-01-07"]]', '[]', false, true) -> 'errors' ->> 0 = 'Malformed submission.', 'malformed refused');
 select lst.ok(leave_selection.load_member(:bay, '4004') #>> '{submission,pto,0,date}' = '2027-02-05', 'the first submission stands');
+-- an unknown badge reads the same as someone else's (no badge oracle; review N1)
+select lst.ok(lst.err($q$select leave_selection.load_member('11111111-1111-1111-1111-111111111111', '9999')$q$) like 'You can only%', 'member: unknown badge refused like another''s');
+select lst.ok(lst.err($q$select leave_selection.submit('11111111-1111-1111-1111-111111111111', '9999', '[]', '[]', true, false)$q$) like 'You can only%', 'member: cannot probe badges by submitting');
+
+-- ---------------------------------------------------------------- 5b. no roster row of your own: you act for nobody (review B1)
+-- u8: an active Baytown member whose account is not linked to any roster row.
+-- u12: an active Baytown member whose own roster row is inactive.
+select lst.as_owner();
+insert into auth.users (id, email) values ('a0000000-0000-0000-0000-000000000012', 'u12@example.test');
+insert into public.department_members (department_id, user_id, role) values (:bay, 'a0000000-0000-0000-0000-000000000012', 'member');
+insert into public.firefighters (id, department_id, identifier, first_name, last_name, badge_number, rank, shift, station_id, profile_id, hire_date, active)
+values ('f0000000-0000-0000-0000-000000000012', :bay, 'ff12', 'Lee', 'Park', '1212', 'Firefighter', 'A', '51000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000012', '2016-01-01', false);
+select lst.as_user(8);
+select lst.ok(leave_selection.info(:bay) is not null, 'unlinked member can open the site');
+select lst.ok(lst.err($q$select leave_selection.lookup('11111111-1111-1111-1111-111111111111', '4004')$q$) like 'You can only%', 'unlinked: cannot look up another member');
+select lst.ok(lst.err($q$select leave_selection.load_member('11111111-1111-1111-1111-111111111111', '4004')$q$) like 'You can only%', 'unlinked: cannot load another member');
+select lst.ok(lst.err($q$select leave_selection.submit('11111111-1111-1111-1111-111111111111', '4004', '[]', '[]', true, false)$q$) like 'You can only%', 'unlinked: cannot submit for another member');
+select lst.ok(lst.err($q$select leave_selection.load_member('11111111-1111-1111-1111-111111111111', '9999')$q$) like 'You can only%', 'unlinked: unknown badge refused');
+select lst.as_user(12);
+select lst.ok(lst.err($q$select leave_selection.load_member('11111111-1111-1111-1111-111111111111', '0202')$q$) like 'You can only%', 'inactive roster row: cannot load another member');
+select lst.ok(lst.err($q$select leave_selection.submit('11111111-1111-1111-1111-111111111111', '0202', '[]', '[]', true, false)$q$) like 'You can only%', 'inactive roster row: cannot submit for another member');
+select lst.ok(lst.err($q$select leave_selection.load_member('11111111-1111-1111-1111-111111111111', '1212')$q$) like 'You can only%', 'inactive roster row: not even their own');
+select lst.as_owner();
+select lst.ok(not exists (select 1 from leave_selection.submissions where submitted_by in ('a0000000-0000-0000-0000-000000000008', 'a0000000-0000-0000-0000-000000000012')), 'nothing was written by them');
 
 -- ---------------------------------------------------------------- 6. authenticator: password alone opens nothing for someone who set one up
 select lst.as_user(7, 'aal1');
@@ -153,6 +176,13 @@ select lst.ok(leave_selection.set_period(:bay, '2027-01-01', '2027-12-31'), 'per
 select lst.ok(leave_selection.block_days(:bay, array['2027-03-05', '2027-03-06'], 5, 'Training'), 'days blocked');
 select lst.ok(leave_selection.admin_state(:bay) #>> '{blocked,2027-03-05,note}' = 'Training', 'block shown');
 select lst.ok(lst.err($q$select leave_selection.save_results('11111111-1111-1111-1111-111111111111', '{"awards":[{"badge":"9999","date":"2027-01-02","code":"SV","source":"SV","choice":1}]}')$q$) like 'The results name badge 9999%', 'results for an unknown badge refused');
+-- results hold only what sort and assign produces: they are drawn on members' pages (review S5)
+select lst.ok(lst.err($q$select leave_selection.save_results('11111111-1111-1111-1111-111111111111', '{"awards":[{"badge":"4004","date":"2027-01-06","code":"<img src=x onerror=alert(1)>","source":"SV","choice":1}]}')$q$) like 'The results could not be read%', 'results: a made-up code refused');
+select lst.ok(lst.err($q$select leave_selection.save_results('11111111-1111-1111-1111-111111111111', '{"ptoDenied":[{"badge":"4004","date":"not a date","code":"V","reason":"x"}]}')$q$) like 'The results could not be read%', 'results: a bad date refused');
+select lst.ok(lst.err($q$select leave_selection.save_results('11111111-1111-1111-1111-111111111111', '{"svReview":[{"badge":"4004","reason":"x","choices":[["<b>"]]}]}')$q$) like 'The results could not be read%', 'results: bad review choices refused');
+-- named administrators are added by Station Insight staff only (review S4)
+select lst.ok(not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                          where n.nspname like 'leave_selection%' and p.proname in ('grant_admin', 'revoke_admin')), 'no door for naming administrators');
 select lst.ok(leave_selection.save_results(:bay, '{"awards":[{"badge":"4004","date":"2027-01-06","code":"SV","source":"SV","choice":1},{"badge":"4004","date":"2027-01-07","code":"SV","source":"SV","choice":1}],"svReview":[],"ptoDenied":[{"badge":"4004","date":"2027-02-05","code":"V","reason":"Day full (5 on leave)"}]}'), 'results saved');
 select lst.ok((leave_selection.info(:bay) ->> 'locked')::boolean, 'saving results closes selections');
 select lst.as_user(4);
@@ -164,6 +194,8 @@ select lst.as_user(4);
 select lst.ok(jsonb_array_length(leave_selection.results(:bay, '4004') -> 'awards') = 2, 'member sees own awards');
 select lst.ok(leave_selection.results(:bay, '4004') #>> '{denied,0,reason}' = 'Day full (5 on leave)', 'member sees denied PTO');
 select lst.ok(lst.err($q$select leave_selection.results('11111111-1111-1111-1111-111111111111', '0303')$q$) like 'You can only%', 'member cannot read another''s results');
+select lst.as_user(8);
+select lst.ok(lst.err($q$select leave_selection.results('11111111-1111-1111-1111-111111111111', '4004')$q$) like 'You can only%', 'unlinked member cannot read another''s results (review B1)');
 
 -- ---------------------------------------------------------------- 8. one roster: changes in Station Insight apply on the next request
 select lst.as_owner();

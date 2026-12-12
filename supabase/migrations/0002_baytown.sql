@@ -13,22 +13,24 @@
 -- This does NOT switch the module on. The owner does that in Station Insight
 -- (Admin › Departments › Baytown › Modules › Leave Selection).
 
+-- Fails (and changes nothing) unless exactly one department has the sign-in code
+-- and it has exactly one station named South Command (review S1, N4).
 do $$
 declare
   v_dept uuid;
   v_south uuid;
 begin
-  select d.id into v_dept from public.departments d where d.sign_in_code = 'baytownfd';
-  if v_dept is null then
-    raise notice '0002: no department with sign-in code baytownfd here; nothing set up';
-    return;
-  end if;
-  select s.id into v_south from public.stations s
-   where s.department_id = v_dept and lower(btrim(s.name)) = 'south command'
-   order by s.id limit 1;
-  if v_south is null then
-    raise exception '0002: Baytown has no station named South Command';
-  end if;
+  begin
+    select d.id into strict v_dept from public.departments d where lower(d.sign_in_code) = 'baytownfd';
+  exception when no_data_found or too_many_rows then
+    raise exception '0002: expected exactly one department with sign-in code baytownfd';
+  end;
+  begin
+    select s.id into strict v_south from public.stations s
+     where s.department_id = v_dept and lower(btrim(s.name)) = 'south command';
+  exception when no_data_found or too_many_rows then
+    raise exception '0002: expected exactly one Baytown station named South Command';
+  end;
 
   insert into leave_selection.allowed_departments (department_id, note)
   values (v_dept, 'Baytown Fire Department — the only department Leave Selection serves (owner, 2026-12-12)')
@@ -43,6 +45,6 @@ begin
     (v_dept, 'captain', v_south, 'South Command captains (one per shift)'),
     (v_dept, 'capt', v_south, 'South Command captains (rank entered as "Capt")')
   on conflict do nothing;
-end $$;
 
-insert into leave_selection.schema_migrations (version) values ('0002_baytown');
+  insert into leave_selection.schema_migrations (version) values ('0002_baytown');
+end $$;

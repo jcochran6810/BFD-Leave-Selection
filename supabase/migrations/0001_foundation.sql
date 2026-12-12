@@ -618,10 +618,12 @@ end;
 $$;
 
 -- May the caller act for this badge? Their own roster row, or anyone if they administer.
+-- Never NULL: someone with no active roster row of their own may act for nobody
+-- (independent review B1: NULL here once let such a person act for anyone).
 create function leave_selection_private.may_act_for(p_department uuid, p_firefighter uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select p_firefighter = leave_selection_private.my_firefighter_id(p_department)
-      or leave_selection_private.is_admin(p_department)
+  select coalesce(p_firefighter is not null and p_firefighter = leave_selection_private.my_firefighter_id(p_department), false)
+      or coalesce(leave_selection_private.is_admin(p_department), false)
 $$;
 
 create function leave_selection_private.not_yours() returns text
@@ -692,7 +694,7 @@ begin
     if leave_selection_private.is_admin(p_department) then return null; end if;
     raise exception '%', leave_selection_private.not_yours() using errcode = '42501';
   end if;
-  if not leave_selection_private.may_act_for(p_department, v.firefighter_id) then
+  if not coalesce(leave_selection_private.may_act_for(p_department, v.firefighter_id), false) then
     raise exception '%', leave_selection_private.not_yours() using errcode = '42501';
   end if;
   return trim((v.member ->> 'first') || ' ' || (v.member ->> 'last'));
@@ -708,8 +710,8 @@ declare
 begin
   perform leave_selection_private.require_member(p_department);
   select * into v from leave_selection_private.member_by_badge(p_department, p_badge);
-  if v.firefighter_id is null then return null; end if;
-  if not leave_selection_private.may_act_for(p_department, v.firefighter_id) then
+  if v.firefighter_id is null and coalesce(leave_selection_private.is_admin(p_department), false) then return null; end if;
+  if not coalesce(leave_selection_private.may_act_for(p_department, v.firefighter_id), false) then
     raise exception '%', leave_selection_private.not_yours() using errcode = '42501';
   end if;
   st := leave_selection_private.settings_of(p_department);
@@ -744,8 +746,10 @@ begin
     raise exception 'This department''s subscription does not allow changes right now.' using errcode = '42501';
   end if;
   select * into v from leave_selection_private.member_by_badge(p_department, p_badge);
-  if v.firefighter_id is null then return jsonb_build_object('ok', false, 'errors', jsonb_build_array('Unknown badge number.')); end if;
-  if not leave_selection_private.may_act_for(p_department, v.firefighter_id) then
+  if v.firefighter_id is null and coalesce(leave_selection_private.is_admin(p_department), false) then
+    return jsonb_build_object('ok', false, 'errors', jsonb_build_array('Unknown badge number.'));
+  end if;
+  if not coalesce(leave_selection_private.may_act_for(p_department, v.firefighter_id), false) then
     raise exception '%', leave_selection_private.not_yours() using errcode = '42501';
   end if;
   -- one writer at a time per department (the sheet's script lock)
@@ -816,8 +820,8 @@ begin
   res := leave_selection_private.results_json(p_department);
   if not st.published or res is null then return jsonb_build_object('published', false); end if;
   select * into v from leave_selection_private.member_by_badge(p_department, p_badge);
-  if v.firefighter_id is null then return null; end if;
-  if not leave_selection_private.may_act_for(p_department, v.firefighter_id) then
+  if v.firefighter_id is null and coalesce(leave_selection_private.is_admin(p_department), false) then return null; end if;
+  if not coalesce(leave_selection_private.may_act_for(p_department, v.firefighter_id), false) then
     raise exception '%', leave_selection_private.not_yours() using errcode = '42501';
   end if;
   select * into s from leave_selection.submissions where department_id = p_department and firefighter_id = v.firefighter_id;
@@ -980,6 +984,26 @@ begin
   if found then
     raise exception 'The results name badge % which is not on the roster. Reload the page and run sort and assign again.', coalesce(v_unknown, '?') using errcode = '22023';
   end if;
+  -- Only what rules.js assign() produces (review S5: these are drawn on members' pages).
+  if exists (select 1 from jsonb_array_elements(v_awards) x
+              where leave_selection_private.iso_date(x ->> 'date') is null
+                 or coalesce(x ->> 'code', '') not in ('SV', 'V', 'H')
+                 or coalesce(x ->> 'source', '') not in ('SV', 'PTO')
+                 or jsonb_typeof(coalesce(x -> 'choice', 'null')) not in ('null', 'number')
+                 or (jsonb_typeof(x -> 'choice') = 'number' and (x ->> 'choice') !~ '^[1-9]$'))
+     or exists (select 1 from jsonb_array_elements(v_denied) x
+              where leave_selection_private.iso_date(x ->> 'date') is null
+                 or coalesce(x ->> 'code', '') not in ('V', 'H')
+                 or jsonb_typeof(x -> 'reason') is distinct from 'string' or length(x ->> 'reason') > 300)
+     or exists (select 1 from jsonb_array_elements(v_review) x
+              where jsonb_typeof(x -> 'reason') is distinct from 'string' or length(x ->> 'reason') > 2000
+                 or jsonb_typeof(coalesce(x -> 'choices', '[]')) <> 'array' or jsonb_array_length(coalesce(x -> 'choices', '[]')) > 10
+                 or exists (select 1 from jsonb_array_elements(coalesce(x -> 'choices', '[]')) c
+                             where jsonb_typeof(c) <> 'array' or jsonb_array_length(c) > 4
+                                or exists (select 1 from jsonb_array_elements(c) d
+                                            where jsonb_typeof(d) <> 'string' or leave_selection_private.iso_date(d #>> '{}') is null))) then
+    raise exception 'The results could not be read. Reload the page and run sort and assign again.' using errcode = '22023';
+  end if;
   insert into leave_selection.results as r (department_id, awards, sv_review, pto_denied, saved_at, saved_by)
   values (p_department,
     coalesce((select jsonb_agg(jsonb_build_object('ff', v_map ->> (x ->> 'badge'), 'date', x ->> 'date', 'code', x ->> 'code', 'source', x ->> 'source', 'choice', x -> 'choice') order by o)
@@ -1019,37 +1043,11 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------- administrators by name
-
-create function leave_selection.grant_admin(p_department uuid, p_user uuid, p_reason text) returns uuid
-language plpgsql security definer set search_path = '' as $$
-declare v_id uuid;
-begin
-  perform leave_selection_private.require_admin(p_department, true);
-  if not exists (select 1 from public.department_members m where m.department_id = p_department and m.user_id = p_user and m.active) then
-    raise exception 'That person is not an active member of this department.' using errcode = '42501';
-  end if;
-  insert into leave_selection.role_assignments (department_id, user_id, role, reason, granted_by)
-  values (p_department, p_user, 'admin', left(coalesce(p_reason, ''), 200), leave_selection_private.actor_id())
-  on conflict do nothing returning id into v_id;
-  if v_id is not null then
-    perform leave_selection_private.write_audit(p_department, 'admin_granted', 'user', p_user::text, jsonb_build_object('reason', left(coalesce(p_reason, ''), 200)));
-  end if;
-  return v_id;
-end;
-$$;
-
-create function leave_selection.revoke_admin(p_assignment uuid) returns boolean
-language plpgsql security definer set search_path = '' as $$
-declare v leave_selection.role_assignments;
-begin
-  select * into v from leave_selection.role_assignments where id = p_assignment and revoked_at is null for update;
-  if not found then raise exception 'You may not change that role.' using errcode = '42501'; end if;
-  perform leave_selection_private.require_admin(v.department_id, true);
-  update leave_selection.role_assignments set revoked_at = now(), revoked_by = leave_selection_private.actor_id() where id = p_assignment;
-  perform leave_selection_private.write_audit(v.department_id, 'admin_revoked', 'user', v.user_id::text, '{}');
-  return true;
-end;
-$$;
+-- There is no API door for naming an administrator (review S4). Station Insight staff
+-- add one, when ever needed, as the database owner:
+--   insert into leave_selection.role_assignments (department_id, user_id, role, reason)
+--   values ('<department id>', '<auth user id>', 'admin', '<why>');
+-- and end it by setting revoked_at. Rank and South Command rules (0002) cover the owner's list.
 
 -- ====================================================================== row security and grants
 
@@ -1065,6 +1063,7 @@ alter table leave_selection.audit_logs enable row level security;
 -- No policies and no table grants: signed-in people reach the data only through
 -- the functions above, which decide what each may see and do.
 revoke all on all tables in schema leave_selection, leave_selection_private from public, anon, authenticated;
+revoke all on all sequences in schema leave_selection, leave_selection_private from public, anon, authenticated;
 
 -- Functions are executable by PUBLIC by default. Close that, then open exactly
 -- the doors a signed-in person calls. Nothing in the private schema is granted.
@@ -1084,9 +1083,7 @@ grant execute on function
   leave_selection.block_days(uuid, text[], int, text),
   leave_selection.unblock_day(uuid, text),
   leave_selection.save_results(uuid, jsonb),
-  leave_selection.clear_selections(uuid),
-  leave_selection.grant_admin(uuid, uuid, text),
-  leave_selection.revoke_admin(uuid)
+  leave_selection.clear_selections(uuid)
 to authenticated;
 
 -- ---------------------------------------------------------------------- post-conditions
@@ -1108,6 +1105,20 @@ begin
   if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
               where n.nspname = 'leave_selection_private' and has_function_privilege('authenticated', p.oid, 'execute')) then
     raise exception '0001: a private function is callable by signed-in users';
+  end if;
+  -- exactly the reviewed doors, nothing more
+  if (select array_agg(p.proname::text order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'leave_selection' and has_function_privilege('authenticated', p.oid, 'execute'))
+     is distinct from array['admin_state', 'block_days', 'clear_selections', 'info', 'load_member', 'lookup', 'me', 'my_departments',
+                            'results', 'save_results', 'second_factor_needed', 'set_period', 'set_setting', 'submit', 'unblock_day'] then
+    raise exception '0001: the functions signed-in users may call are not the reviewed list';
+  end if;
+  -- The authenticator rule must see every authenticator (review S3): the owner of these
+  -- functions reads auth.mfa_factors past its row security.
+  if not has_table_privilege(current_user, 'auth.mfa_factors', 'select')
+     or not ((select r.rolbypassrls or r.rolsuper from pg_roles r where r.rolname = current_user)
+             or not (select c.relrowsecurity from pg_class c where c.oid = 'auth.mfa_factors'::regclass)) then
+    raise exception '0001: the function owner cannot see every row of auth.mfa_factors; the authenticator check would let people through';
   end if;
 end $post$;
 

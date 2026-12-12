@@ -1,0 +1,141 @@
+# Brings the original author's work into Leave Selection, automatically.
+#
+# Patrick Mahoney (texasfirehat) keeps working in texasfirehat/bfd-leave-selection, his own
+# repository. Every hour, and on demand (Actions › Sync from the original › Run workflow),
+# this looks for a new commit there. When there is one:
+#   1. `check` — read-only token, no secrets — runs scripts/sync-original.mjs and every check
+#      (original unchanged except the reviewed edits, lint, types, unit tests, the original's
+#      own rules tests, database tests including the rules parity, build). The original's
+#      code runs only here, never next to a write token.
+#   2. `publish` — write token, runs nothing from the original — opens a pull request with the
+#      change and, when every check passed, merges it into main, which deploys it.
+#      Owner decision 2026-12-12: the original author's changes go live without approval when
+#      every check passes. A failed check or a line both sides edited leaves the pull request
+#      open for the owner instead.
+# It only ever changes legacy/ and public/ (never the database, sign-in or Station Insight code).
+name: Sync from the original
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit or branch of texasfirehat/bfd-leave-selection (default: main)"
+        required: false
+        default: main
+permissions:
+  contents: read
+concurrency:
+  group: sync-original
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      REF: ${{ github.event.inputs.ref || 'main' }}
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+      sha: ${{ steps.sync.outputs.sha }}
+      conflict: ${{ steps.sync.outputs.conflict }}
+      passed: ${{ steps.checks.outputs.passed }}
+      report: ${{ steps.checks.outputs.report }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Look for a new commit of the original
+        id: sync
+        run: |
+          set +e
+          node scripts/sync-original.mjs "$REF"; code=$?
+          set -e
+          if [ "$code" != 0 ] && [ "$code" != 2 ]; then exit "$code"; fi
+          if [ -z "$(git status --porcelain)" ]; then echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$(sed -n 's/.*@ \([0-9a-f]\{40\}\)$/\1/p' legacy/SOURCE.txt)" >> "$GITHUB_OUTPUT"
+          echo "conflict=$([ "$code" = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.conflict == 'false'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.conflict == 'false'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Every check
+        id: checks
+        if: steps.sync.outputs.changed == 'true' && steps.sync.outputs.conflict == 'false'
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          passed=true; report=""
+          for c in test:legacy-unchanged lint typecheck test test:db build; do
+            if pnpm "$c" > "check.log" 2>&1; then report="$report✅ pnpm $c<br>"
+            else passed=false; report="$report❌ pnpm $c<br>"; echo "::group::pnpm $c (failed)"; tail -60 check.log; echo "::endgroup::"; fi
+          done
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+          echo "report=$report" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.check.outputs.sha }}
+      CONFLICT: ${{ needs.check.outputs.conflict }}
+      PASSED: ${{ needs.check.outputs.passed }}
+      REPORT: ${{ needs.check.outputs.report }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+      - name: Propose (and, when every check passed, merge) the change
+        run: |
+          short="${SHA:0:7}"; branch="sync/original-$short"
+          if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then echo "Already proposed: $branch"; exit 0; fi
+          set +e; node scripts/sync-original.mjs "$SHA" > sync.log 2>&1; set -e; cat sync.log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -A
+          git commit -q -m "Sync from the original: texasfirehat/bfd-leave-selection@$short" -m "Brought in by .github/workflows/sync-original.yml."
+          git push -q origin "$branch"
+          if [ "$CONFLICT" = "true" ]; then
+            state="⚠️ **Needs a person:** the original changed a line this project also edits. Resolve the <<<<<<< marks in public/, run \`node scripts/legacy-unchanged.mjs --write\`, then \`pnpm check\` and \`pnpm test:db\`."
+          elif [ "$PASSED" = "true" ]; then
+            state="✅ Every check passed; merging automatically (owner decision 2026-12-12)."
+          else
+            state="❌ **A check failed**, so this waits for the owner. If rules.js changed, the database's copy of the rules needs the same change in a new migration."
+          fi
+          body="$(printf 'Original: https://github.com/texasfirehat/bfd-leave-selection/commit/%s\n\n%s\n\n%s\n\n```\n%s\n```\n\n---\n_Opened by the Sync from the original workflow._' "$SHA" "$state" "$REPORT" "$(tail -40 sync.log)")"
+          draft=false; [ "$CONFLICT" = "true" ] && draft=true
+          n=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Sync from the original ($short)" -f head="$branch" -f base=main -f body="$body" -F draft=$draft --jq .number)
+          echo "Pull request #$n"
+          if [ "$CONFLICT" != "true" ] && [ "$PASSED" = "true" ]; then
+            if gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$n/merge" -f merge_method=squash -f commit_title="Sync from the original ($short) (#$n)" > /dev/null; then
+              echo "Merged #$n into main."
+              git push -q origin --delete "$branch" || true
+            else
+              gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="Every check passed, but GitHub refused the automatic merge (check the main branch rule lets GitHub Actions merge pull requests). Merge it by hand."$'\n\n---\n_Sync from the original workflow._' > /dev/null
+              exit 1
+            fi
+          fi

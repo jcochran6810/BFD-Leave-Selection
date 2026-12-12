@@ -16,7 +16,8 @@ fresh() {
   "${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql >/dev/null
   "${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
   local m
-  for m in supabase/migrations/*.sql; do "${PSQL[@]}" -d ls_stub -f "$m" >/dev/null; done
+  # each migration in one transaction, as in production: it applies whole or not at all
+  for m in supabase/migrations/*.sql; do "${PSQL[@]}" --single-transaction -d ls_stub -f "$m" >/dev/null; done
 }
 for f in supabase/tests/*.sql; do
   fresh
@@ -27,3 +28,14 @@ done
 "${PSQL[@]}" -At -d ls_stub -c "select count(*) from leave_selection.schema_migrations" | grep -qx "$(ls supabase/migrations/*.sql | wc -l)" \
   || { echo "✗ every migration must add its row to leave_selection.schema_migrations" >&2; exit 1; }
 echo "  Σ ledger: every migration recorded"
+
+# 0002 refuses (and records nothing) where Baytown or its South Command is missing
+"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql >/dev/null
+"${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0001_foundation.sql >/dev/null
+if "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0002_baytown.sql >/dev/null 2>&1; then
+  echo "✗ 0002 must refuse to run without Baytown" >&2; exit 1
+fi
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select count(*) from leave_selection.schema_migrations where version = '0002_baytown'")" = 0 ] \
+  || { echo "✗ a refused 0002 must not be recorded" >&2; exit 1; }
+echo "  Σ 0002: refuses without Baytown, records nothing"

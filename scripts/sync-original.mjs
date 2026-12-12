@@ -67,12 +67,14 @@ try {
   if (!existsSync(newDocs)) die("The original no longer has a docs/ folder; the site layout changed. Merge by hand.");
   const newFiles = walk(newDocs).map((p) => relative(newDocs, p)).filter((f) => f !== ".nojekyll");
   for (const f of oldOriginalFiles) if (!newFiles.includes(f) && !ADDED.has(f)) rmSync(join(ROOT, "public", f), { force: true });
+  const conflicts = [];
   for (const f of newFiles) {
     if (EDITED.includes(f)) continue;
+    // never let a file of the original replace one this project added (the Station Insight bridge)
+    if (ADDED.has(f)) { conflicts.push(`${f}: the original now has a file with the name of one this project added`); continue; }
     mkdirSync(dirname(join(ROOT, "public", f)), { recursive: true });
     cpSync(join(newDocs, f), join(ROOT, "public", f));
   }
-  const conflicts = [];
   for (const f of EDITED) {
     if (!newFiles.includes(f)) { conflicts.push(`${f}: removed in the original`); continue; }
     const ours = join(keep, "ours", f), base = join(keep, "base", f);
