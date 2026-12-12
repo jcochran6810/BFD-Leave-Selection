@@ -93,6 +93,7 @@ export type Rules = {
   isDay1(iso: string): boolean;
   nextShift(iso: string): string;
   periodLabel(p: { start: string; end: string }): string;
+  tidyName(m: Member): Member;
   assign(members: Record<string, Member>, subs: Record<string, Pick<Submission, "sv" | "pto" | "svDeclined" | "svFewer">>,
          period: { start: string; end: string }, blocked?: Blocked, cap?: number): Results;
   checkSubmission(member: Member, sv: string[][], pto: Pto[], period: { start: string; end: string }, svDeclined?: boolean, blocked?: Blocked, svFewer?: boolean): string[];

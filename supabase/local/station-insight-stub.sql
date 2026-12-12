@@ -60,3 +60,21 @@ create table public.member_staffing_profiles (
   id uuid primary key default gen_random_uuid(), department_id uuid not null references public.departments on delete cascade,
   firefighter_id uuid not null references public.firefighters on delete cascade unique,
   rank_effective_date date, hire_date date, seniority_date date);
+
+-- Station Insight's rule for an address a mail server can take (its 0302, verbatim).
+-- Leave Selection counts "no email" with it since 0004, as Station Insight does when it sends.
+create or replace function public.is_deliverable_email(p_address text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $fn$
+  select coalesce(
+    p_address = lower(p_address)
+    and char_length(p_address) between 6 and 254
+    and char_length(split_part(p_address, '@', 1)) between 1 and 64
+    and p_address ~ '^[a-z0-9_%+''-]+(\.[a-z0-9_%+''-]+)*@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$',
+    false)
+$fn$;
+revoke all on function public.is_deliverable_email(text) from public, anon, authenticated;
+grant execute on function public.is_deliverable_email(text) to service_role;

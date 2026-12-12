@@ -95,6 +95,13 @@ function signIn({ department, login, password }) {
   return { status: 200, body: tokensFor(id, email) };
 }
 
+// Station Insight's rule for an address a mail server can take (its email-address.ts / 0302).
+const ADDRESS = /^[a-z0-9_%+'-]+(\.[a-z0-9_%+'-]+)*@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
+const deliverable = (raw) => {
+  const a = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return a.length >= 6 && a.length <= 254 && (a.split("@")[0] ?? "").length <= 64 && ADDRESS.test(a);
+};
+
 /** Station Insight's deadline notice, the local way: same checks and answers, no email. */
 function deadlineNotice(body, claims) {
   const refuse = (status, error) => ({ status, body: { ok: false, error } });
@@ -109,7 +116,7 @@ function deadlineNotice(body, claims) {
   if (list.status !== 200) return refuse(409, said(list.body) || "That cannot be done right now.");
   const people = Array.isArray(list.body) ? list.body : [];
   if (!people.length) return { status: 200, body: { ok: true, total: 0, sent: 0, failed: 0, no_email: 0, withheld: 0, recorded: false, message: "Nobody needs a reminder: every eligible member has submitted." } };
-  const results = people.map((p) => ({ firefighter_id: p.firefighter_id, status: p.email ? "sent" : "no_email" }));
+  const results = people.map((p) => ({ firefighter_id: p.firefighter_id, status: deliverable(p.email) ? "sent" : "no_email" }));
   const rec = rpc("record_deadline_notice", { p_department: dept, p_results: results }, claims);
   const n = (st) => results.filter((r) => r.status === st).length;
   console.log(`deadline notice (local, no email sent): ${results.length} member(s), ${n("sent")} would be emailed, ${n("no_email")} without an address`);

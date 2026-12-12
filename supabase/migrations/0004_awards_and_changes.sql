@@ -33,7 +33,8 @@
 -- same names, arguments, results, owner, grants, security definer and empty search_path
 -- (checked below). Nothing in public is written. Reads of Station Insight: public.departments
 -- (timezone), public.department_members (role, module_access), public.firefighters (email,
--- shift), as before by id.
+-- shift), as before by id; and Station Insight's own rule for an address a mail server can
+-- take, public.is_deliverable_email (Station Insight 0302), to count "no email" as it does.
 
 -- ---------------------------------------------------------------------- pre-conditions
 do $pre$
@@ -50,6 +51,9 @@ begin
                   where a.attrelid = 'public.department_members'::regclass and a.attname = 'module_access'
                     and a.attnum > 0 and not a.attisdropped) then
     raise exception '0004: public.department_members has no module_access column; nothing was changed.';
+  end if;
+  if to_regprocedure('public.is_deliverable_email(text)') is null then
+    raise exception '0004: public.is_deliverable_email(text) is missing (Station Insight 0302 keeps the email address rule there); nothing was changed.';
   end if;
 end $pre$;
 
@@ -105,8 +109,10 @@ create table leave_selection.awards (
   check ((status = 'awarded') = (status_at is null)),
   check (not over_cap or source = 'manual')
 );
-create unique index awards_one_live on leave_selection.awards (department_id, period_start, period_end, firefighter_id, day) where status = 'awarded';
-create index awards_by_day on leave_selection.awards (department_id, period_start, period_end, day) where status = 'awarded';
+-- One live award per member and calendar day, whatever the period (set_period refuses dates that
+-- overlap a posted period; this holds even if that were ever bypassed).
+create unique index awards_one_live on leave_selection.awards (department_id, firefighter_id, day) where status = 'awarded';
+create index awards_by_day on leave_selection.awards (department_id, day) where status = 'awarded';
 create index awards_by_member on leave_selection.awards (department_id, firefighter_id);
 
 -- V5: an administrator's decision on a member whose awards sit on a battalion they no
@@ -439,6 +445,22 @@ begin
   if not found or st.last_run is null then
     raise exception 'Run Sort and assign before posting results.' using errcode = '22023';
   end if;
+  -- The saved draw must be the one for the selections as they stand: a draw saved before
+  -- 0004 does not say who was in it, and an on-time selection saved (or changed) after the
+  -- draw would otherwise be frozen with nothing awarded and never reach a round. A member
+  -- whose roster record has problems was not drawn; once fixed, their selection waits for
+  -- the open-slot round like a late one.
+  if res.draw_members is null then
+    raise exception 'These results were saved before this update. Run Sort and assign again before posting results.' using errcode = '22023';
+  end if;
+  if exists (select 1 from leave_selection.submissions s
+              where s.department_id = p_department
+                and (leave_selection_private.late_after(p_department) is null or s.submitted_at < leave_selection_private.late_after(p_department))
+                and case when s.firefighter_id = any (res.draw_members) then s.submitted_at > res.saved_at
+                         else exists (select 1 from leave_selection_private.roster(p_department) r
+                                       where r.firefighter_id = s.firefighter_id and cardinality(r.problems) = 0) end) then
+    raise exception 'Selections changed after Sort and assign was last run. Run Sort and assign again before posting results.' using errcode = '22023';
+  end if;
   if exists (select 1 from jsonb_array_elements(res.awards) x
               where (x ->> 'date')::date < st.period_start or (x ->> 'date')::date > st.period_end) then
     raise exception 'The results are for a different selection period. Run Sort and assign again before posting.' using errcode = '22023';
@@ -461,10 +483,7 @@ begin
     from jsonb_array_elements(res.awards) with ordinality x(x, o)
    order by o;
   get diagnostics v_n = row_count;
-  v_members := coalesce(res.draw_members,
-    (select array_agg(s.firefighter_id) from leave_selection.submissions s
-      where s.department_id = p_department
-        and (leave_selection_private.late_after(p_department) is null or s.submitted_at < leave_selection_private.late_after(p_department))));
+  v_members := res.draw_members;
   insert into leave_selection.finalisations (department_id, period_start, period_end, finalized_at, finalized_by, awards, draw_members)
   values (p_department, st.period_start, st.period_end, now(), leave_selection_private.actor_id(), v_n, coalesce(v_members, '{}'));
   update leave_selection.settings set finalized_at = now(), updated_at = now() where department_id = p_department;
@@ -494,7 +513,8 @@ $$;
 
 -- At most 5 on leave a day, blocked slots counted, over-the-cap awards not. Takes the
 -- department lock itself, so even a writer that forgot it waits its turn and then counts
--- what the other committed.
+-- what the other committed. Counted by calendar day across periods (a backstop: posted
+-- periods never overlap, see set_period).
 create function leave_selection_private.awards_capacity() returns trigger
 language plpgsql set search_path = '' as $$
 declare
@@ -504,8 +524,7 @@ begin
   if new.status <> 'awarded' or new.over_cap then return null; end if;
   perform leave_selection_private.lock_department(new.department_id);
   select count(*) into v_used from leave_selection.awards a
-   where a.department_id = new.department_id and a.period_start = new.period_start and a.period_end = new.period_end
-     and a.day = new.day and a.status = 'awarded' and not a.over_cap;
+   where a.department_id = new.department_id and a.day = new.day and a.status = 'awarded' and not a.over_cap;
   select coalesce(max(b.slots), 0) into v_blocked from leave_selection.blocked_days b
    where b.department_id = new.department_id and b.day = new.day;
   if v_used + v_blocked > 5 then
@@ -516,16 +535,16 @@ begin
 end;
 $$;
 
--- Blocking slots cannot take a day below the leave already awarded on it (current period).
+-- Blocking slots cannot take a day below the leave already awarded on it (any period: blocked
+-- days have no period).
 create function leave_selection_private.blocked_capacity() returns trigger
 language plpgsql set search_path = '' as $$
 declare
   v_used int;
 begin
   perform leave_selection_private.lock_department(new.department_id);
-  select count(*) into v_used from leave_selection.awards a, leave_selection_private.settings_of(new.department_id) st
-   where a.department_id = new.department_id and a.period_start = st.period_start and a.period_end = st.period_end
-     and a.day = new.day and a.status = 'awarded' and not a.over_cap;
+  select count(*) into v_used from leave_selection.awards a
+   where a.department_id = new.department_id and a.day = new.day and a.status = 'awarded' and not a.over_cap;
   if v_used + new.slots > 5 then
     raise exception '%', format('%s already has %s members on leave, so at most %s slot(s) can be blocked that day. Remove an award first.',
                                 leave_selection_private.fmt(new.day), v_used, 5 - v_used) using errcode = '22023';
@@ -932,7 +951,11 @@ begin
                          where rd.department_id = p_department and rd.period_start = st.period_start and rd.period_end = st.period_end), '[]'),
     -- Deadline notices sent for this period (counts only; addresses are never kept here).
     'notices', coalesce((select jsonb_agg(jsonb_build_object('id', n.id, 'startedAt', leave_selection_private.iso_ts(n.started_at),
-                                 'deadline', to_char(n.deadline, 'YYYY-MM-DD'), 'recipients', cardinality(n.recipients), 'noEmail', n.no_email,
+                                 'deadline', to_char(n.deadline, 'YYYY-MM-DD'), 'recipients', cardinality(n.recipients),
+                                 -- as Station Insight recorded it once recorded; before that, the count when it started
+                                 'noEmail', case when exists (select 1 from leave_selection.deadline_notice_results x where x.notice_id = n.id)
+                                                 then (select count(*) from leave_selection.deadline_notice_results x where x.notice_id = n.id and x.status = 'no_email')
+                                                 else n.no_email end,
                                  'sent', (select count(*) from leave_selection.deadline_notice_results x where x.notice_id = n.id and x.status = 'sent'),
                                  'failed', (select count(*) from leave_selection.deadline_notice_results x where x.notice_id = n.id and x.status = 'failed'),
                                  'recorded', exists (select 1 from leave_selection.deadline_notice_results x where x.notice_id = n.id))
@@ -942,7 +965,8 @@ begin
     -- Eligible members (active, A/B/C shift, no roster problems) with no selection saved.
     'notSubmitted', coalesce((select jsonb_agg(jsonb_build_object('firefighterId', r.firefighter_id, 'badge', r.badge,
                                  'name', trim(r.first_name || ' ' || r.last_name), 'battalion', r.battalion,
-                                 'hasEmail', exists (select 1 from public.firefighters f where f.id = r.firefighter_id and nullif(btrim(f.email), '') is not null))
+                                 'hasEmail', exists (select 1 from public.firefighters f where f.id = r.firefighter_id
+                                                                                       and public.is_deliverable_email(lower(btrim(coalesce(f.email, ''))))))
                                  order by r.last_name, r.first_name)
                           from leave_selection_private.roster(p_department) r
                          where cardinality(r.problems) = 0
@@ -980,18 +1004,30 @@ end;
 $$;
 
 -- 0004: other dates are another period: its own ledger (final only if it was posted
--- before) and no deadline until one is set for it.
+-- before), no deadline until one is set for it, and results hidden until posted for it.
+-- Dates that overlap a period whose results are posted are refused unless they are that
+-- period exactly: posted awards are final, so their days cannot start a second ledger.
 create or replace function leave_selection.set_period(p_department uuid, p_start text, p_end text) returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare
   st leave_selection.settings;
   v_start date := leave_selection_private.iso_date(p_start);
   v_end date := leave_selection_private.iso_date(p_end);
+  v_posted leave_selection.finalisations;
 begin
   perform leave_selection_private.require_admin(p_department, true);
   if v_start is null or v_end is null or v_end < v_start then raise exception 'Enter a valid start and end date.' using errcode = '22023'; end if;
   if v_end - v_start > 730 then raise exception 'The selection period can be at most two years long.' using errcode = '22023'; end if;
   perform leave_selection_private.lock_department(p_department);
+  select f.* into v_posted from leave_selection.finalisations f
+   where f.department_id = p_department and (f.period_start, f.period_end) <> (v_start, v_end)
+     and daterange(f.period_start, f.period_end, '[]') && daterange(v_start, v_end, '[]')
+   order by f.period_start limit 1;
+  if v_posted.department_id is not null then
+    raise exception '%', format('Results for %s – %s are posted and final, so a new selection period cannot overlap it. To work on that period again, set exactly those dates.',
+                                leave_selection_private.fmt_short(v_posted.period_start), leave_selection_private.fmt_short(v_posted.period_end))
+      using errcode = '22023';
+  end if;
   st := leave_selection_private.settings_of(p_department);
   insert into leave_selection.settings as s (department_id, period_start, period_end, locked, published, last_run, finalized_at)
   values (p_department, v_start, v_end, st.locked, st.published, st.last_run,
@@ -1000,6 +1036,8 @@ begin
   on conflict (department_id) do update set period_start = excluded.period_start, period_end = excluded.period_end,
     finalized_at = excluded.finalized_at,
     deadline = case when (s.period_start, s.period_end) = (excluded.period_start, excluded.period_end) then s.deadline end,
+    -- another period's results are not this one's: hidden until posted (and so made final) for it
+    published = case when (s.period_start, s.period_end) = (excluded.period_start, excluded.period_end) then s.published else false end,
     updated_at = now();
   perform leave_selection_private.write_audit(p_department, 'period_set', 'settings', null,
     jsonb_build_object('start', p_start, 'end', p_end, 'was_start', st.period_start, 'was_end', st.period_end));
@@ -1058,9 +1096,13 @@ begin
                                             where jsonb_typeof(d) <> 'string' or leave_selection_private.iso_date(d #>> '{}') is null))) then
     raise exception 'The results could not be read. Reload the page and run sort and assign again.' using errcode = '22023';
   end if;
-  -- 0004: the draw takes on-time selections only; late ones wait for the open-slot round
+  -- 0004: the draw takes on-time selections only; late ones wait for the open-slot round.
+  -- "In the draw" = exactly what the page gave the rules (admin_state.submissions): on time,
+  -- and a roster record with no problems. Anyone else's selection, once their record is
+  -- fixed, waits for the open-slot round.
   v_late_after := leave_selection_private.late_after(p_department);
   select coalesce(array_agg(s.firefighter_id), '{}') into v_draw from leave_selection.submissions s
+    join leave_selection_private.roster(p_department) r on r.firefighter_id = s.firefighter_id and cardinality(r.problems) = 0
    where s.department_id = p_department and (v_late_after is null or s.submitted_at < v_late_after);
   select x ->> 'badge' into v_unknown
     from (select x from jsonb_array_elements(v_awards) x union all select x from jsonb_array_elements(v_review) x
@@ -1143,9 +1185,9 @@ $$;
 -- V4: one group of the open-slot round, as the original rules assigned it in the
 -- administrator's browser. p_requests: the "key" of every waiting request the page ran
 -- (admin_state.pendingReselections / pendingLate); refused if the waiting list changed.
--- Every award must come from its member's own request, on their duty day, inside the
--- period (from the effective date for a reselection), not blocked, within the 5 slots and
--- not on a day they already have; then it is final (source 'reassign' or 'late').
+-- Every award must come from its member's own request, after today, on their duty day,
+-- inside the period (from the effective date for a reselection), not blocked, within the
+-- 5 slots and not on a day they already have; then it is final (source 'reassign' or 'late').
 create function leave_selection.save_round(p_department uuid, p_kind text, p_requests text[], p_awards jsonb, p_review jsonb, p_denied jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -1254,6 +1296,11 @@ begin
       raise exception '%', format('The round cannot be saved (badge %s): %s is before the shift change takes effect. Reload the page and run the round again.',
                                   r.x ->> 'badge', leave_selection_private.fmt(v_day)) using errcode = '22023';
     end if;
+    -- leave is only ever given from tomorrow on, as for open days
+    if v_day <= leave_selection_private.today_in(p_department) then
+      raise exception '%', format('The round cannot be saved (badge %s): %s is not after today. Reload the page and run the round again.',
+                                  r.x ->> 'badge', leave_selection_private.fmt(v_day)) using errcode = '22023';
+    end if;
     v_e := leave_selection_private.award_problem(p_department, v_ff, v_day, false, false);
     if v_e is not null then
       raise exception '%', format('The round cannot be saved (badge %s): %s Reload the page and run the round again.', r.x ->> 'badge', v_e) using errcode = '22023';
@@ -1279,6 +1326,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   st leave_selection.settings;
   v_eff date;
+  v_last date;
   v_from text;
   v_to text;
   v_shift text;
@@ -1296,6 +1344,15 @@ begin
    where fl.firefighter_id = p_firefighter order by fl.day desc limit 1;
   if v_from is null then
     raise exception 'There is no shift change waiting for this member.' using errcode = '22023';
+  end if;
+  -- battalion_on reads the approved changes in order of their effective dates: a new one
+  -- must take effect after the member's last approved change, or the days between would
+  -- be read on the wrong battalion.
+  select max(sc.effective_date) into v_last from leave_selection.shift_changes sc
+   where sc.department_id = p_department and sc.firefighter_id = p_firefighter and sc.decision = 'approved';
+  if v_last is not null and v_eff <= v_last then
+    raise exception '%', format('The effective date must be after this member''s last approved shift change (%s).', leave_selection_private.fmt(v_last))
+      using errcode = '22023';
   end if;
   select leave_selection_private.battalion_of(f.shift), left(coalesce(nullif(btrim(f.shift), ''), 'No shift'), 80) into v_to, v_shift
     from public.firefighters f where f.id = p_firefighter and f.department_id = p_department and f.active and f.deleted_at is null;
@@ -1355,8 +1412,8 @@ begin
 end;
 $$;
 
--- V7: add one award by hand. Same checks as an open day (duty day included, never
--- overridden). A full day only with p_over_cap, and only for a member with an approved
+-- V7: add one award by hand. Same checks as an open day (after today, duty day included,
+-- never overridden). A full day only with p_over_cap, and only for a member with an approved
 -- shift change this period (owner D); that award does not use one of the 5 slots.
 create function leave_selection.add_award(p_department uuid, p_firefighter uuid, p_day text, p_code text, p_note text, p_over_cap boolean) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -1380,6 +1437,9 @@ begin
   end if;
   if coalesce(p_code, '') not in ('SV', 'V', 'H') then raise exception 'An award must be coded SV, V or H.' using errcode = '22023'; end if;
   if v_day is null then raise exception 'Enter a valid date.' using errcode = '22023'; end if;
+  if v_day <= leave_selection_private.today_in(p_department) then
+    raise exception '%', format('%s is not after today. Awards can be added from tomorrow on.', leave_selection_private.fmt(v_day)) using errcode = '22023';
+  end if;
   if v_over then
     if not leave_selection_private.has_approved_change(p_department, p_firefighter) then
       raise exception 'Over the 5 allowed slots is only for a member whose shift change was approved this period.' using errcode = '22023';
@@ -1444,11 +1504,23 @@ begin
   if (leave_selection_private.final_of(p_department)).finalized_at is not null then
     raise exception 'Results are posted, so the deadline notice is no longer needed.' using errcode = '22023';
   end if;
-  if exists (select 1 from leave_selection.deadline_notices n where n.department_id = p_department and n.started_at > now() - interval '5 minutes') then
+  -- the email asks members to select their leave: not while selections are closed
+  if st.locked then
+    raise exception 'Selections are closed, so members cannot select leave now. Reopen selections on the Administration page before sending the deadline notification.' using errcode = '22023';
+  end if;
+  -- One send at a time: a notice of the last 5 minutes blocks another while it is being sent
+  -- (nothing recorded yet) or once it emailed someone. A notice recorded with nothing sent
+  -- (Station Insight refused or failed before any email went out) does not.
+  if exists (select 1 from leave_selection.deadline_notices n
+              where n.department_id = p_department and n.started_at > now() - interval '5 minutes'
+                and (not exists (select 1 from leave_selection.deadline_notice_results x where x.notice_id = n.id)
+                     or exists (select 1 from leave_selection.deadline_notice_results x where x.notice_id = n.id and x.status = 'sent'))) then
     raise exception 'A deadline notice was sent less than 5 minutes ago. Wait a few minutes before sending it again.' using errcode = '22023';
   end if;
+  -- "No email": no address a mail server can take, by Station Insight's own rule (0302), as
+  -- Station Insight decides when it sends.
   select coalesce(array_agg(r.firefighter_id order by r.last_name, r.first_name), '{}'),
-         count(*) filter (where nullif(btrim(f.email), '') is null)
+         count(*) filter (where not public.is_deliverable_email(lower(btrim(coalesce(f.email, '')))))
     into v_ids, v_no_email
     from leave_selection_private.roster(p_department) r
     join public.firefighters f on f.id = r.firefighter_id
@@ -1818,8 +1890,9 @@ begin
   -- the owner reads what this file reads in Station Insight
   if not has_column_privilege((select x.proowner from pg_proc x where x.oid = v_sibling), 'public.departments', 'timezone', 'select')
      or not has_column_privilege((select x.proowner from pg_proc x where x.oid = v_sibling), 'public.department_members', 'module_access', 'select')
-     or not has_column_privilege((select x.proowner from pg_proc x where x.oid = v_sibling), 'public.firefighters', 'email', 'select') then
-    raise exception '0004: the function owner cannot read departments.timezone, department_members.module_access or firefighters.email';
+     or not has_column_privilege((select x.proowner from pg_proc x where x.oid = v_sibling), 'public.firefighters', 'email', 'select')
+     or not has_function_privilege((select x.proowner from pg_proc x where x.oid = v_sibling), 'public.is_deliverable_email(text)', 'execute') then
+    raise exception '0004: the function owner cannot read departments.timezone, department_members.module_access or firefighters.email, or call public.is_deliverable_email';
   end if;
 end $post$;
 

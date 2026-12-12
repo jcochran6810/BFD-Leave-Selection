@@ -64,6 +64,15 @@ const confirmDialog = async (ok) => {
   await d.waitFor({ state: "hidden" });
 };
 const text = async (re) => { await page.getByText(re).first().waitFor(); };
+/** At a phone's width the page itself never scrolls sideways: a wide table scrolls inside its own box. */
+async function fitsPhone(what, ready) {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.reload();
+  await page.locator(ready).first().waitFor();
+  const [doc, inner] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  assert.ok(doc <= inner, `${what}: the page is ${doc}px wide on a ${inner}px screen`);
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
 /** A duty day of the battalion, after today, with at least `need` slots open (and `minUsed` taken), not one of `avoid`. */
 function openDay(st, batt, { need = 1, minUsed = 0, avoid = [], from = "" } = {}) {
   const s = st.settings;
@@ -200,6 +209,8 @@ await text(/is awarded to you\./);
 await page.locator("td", { hasText: /^Open day$/ }).first().waitFor();   // how it was awarded, in My awarded leave
 await shot("7-my-leave");
 step(`My leave shows the awards; ${openLabel} → awarded`);
+await fitsPhone("My leave", "td");
+step("My leave at 375px: the page does not scroll sideways");
 await page.goto(`${SITE}/admin/awards`);
 await text("Leave Selection administration is for");
 const memberNotice = await page.evaluate(async () => (await fetch("/api/notice", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status);
@@ -220,10 +231,18 @@ const change = page.locator("li.member-block", { hasText: moverName });
 await change.waitFor();
 await change.getByRole("button", { name: /Approve release/ }).click();
 await confirmDialog("Approve the release");
-await text(new RegExp(`Release approved for ${moverName}: \\d+ days? released`));
-await text("Released slots");
+const approved = page.getByText(new RegExp(`Release approved for ${moverName}: \\d+ days? released`)).first();
+await approved.waitFor();
+const nReleased = Number(/: (\d+) days? released/.exec(await approved.textContent())[1]);
+assert.ok(nReleased > 0, "the release freed at least one day");
+// the list itself, once the page has read the data again (not just the card's heading)
+const releasedRows = page.locator('section[aria-labelledby="released"] tbody tr', { hasText: moverName });
+await releasedRows.first().waitFor();
+assert.equal(await releasedRows.count(), nReleased);
 await shot("8-shift-change");
-step(`${moverName} moved ${moverFrom}→${moverTo} in Station Insight; release approved; slots listed as released`);
+step(`${moverName} moved ${moverFrom}→${moverTo} in Station Insight; release approved; ${nReleased} slot(s) listed as released`);
+await fitsPhone("Awards & changes", 'section[aria-labelledby="released"] tbody tr');
+step("Awards & changes at 375px: the page does not scroll sideways (the tables scroll in their own box)");
 
 await page.goto(`${SITE}/#/admin`);
 await page.waitForSelector("#lock");

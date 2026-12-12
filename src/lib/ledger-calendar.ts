@@ -19,7 +19,10 @@ const placeholder = (badge: string, name: string, battalion = ""): Member => {
   const parts = name.trim() === NOT_ON_ROSTER ? [NOT_ON_ROSTER] : name.trim().split(/\s+/).filter(Boolean);
   return { badge, first: parts.length > 1 ? parts.slice(0, -1).join(" ") : "", last: parts.at(-1) || NOT_ON_ROSTER, battalion, rank: "", hire_date: "1900-01-01", rank_date: "1900-01-01" };
 };
-const shortName = (m: Member) => `${m.last}, ${m.first ? `${m.first[0]}.` : ""}`.replace(/, $/, "");
+// As rules.js writes a name in the calendar (its shortName / lastNoSuffix): "Wills, G." for Gary M Wills Jr.
+const isSuffix = (w: string) => ["jr", "sr", "ii", "iii", "iv", "v"].includes(w.toLowerCase().replace(/\.+$/, ""));
+const lastNoSuffix = (last: string) => { const w = String(last).split(" "); return w.length > 1 && isSuffix(w.at(-1)!) ? w.slice(0, -1).join(" ") : last; };
+const shortName = (m: Member) => `${lastNoSuffix(m.last)}, ${m.first ? `${m.first[0]}.` : ""}`.replace(/, $/, "");
 
 /** Every badge the ledger names, with a stand-in for anyone no longer on the leave roster (so the original sheets never fail). */
 export function calendarMembers(state: Pick<AdminState, "members" | "awards" | "results" | "overCap">): Record<string, Member> {
@@ -33,7 +36,8 @@ export function calendarMembers(state: Pick<AdminState, "members" | "awards" | "
 
 export function ledgerCalendar(R: Rules, ExcelJS: ExcelJs, state: AdminState): Workbook {
   const period = { start: state.settings.periodStart, end: state.settings.periodEnd };
-  const members = calendarMembers(state);
+  // names repaired exactly as the original site's store does before its calendar (R.tidyName)
+  const members = Object.fromEntries(Object.entries(calendarMembers(state)).map(([b, m]) => [b, R.tidyName(m)]));
   const res = state.results ?? { awards: [], svReview: [], ptoDenied: [] };
   const submitted = new Set([...Object.keys(state.submissions), ...Object.keys(state.lateSubmissions)]);
   const declined = Object.fromEntries(Object.entries({ ...state.lateSubmissions, ...state.submissions })

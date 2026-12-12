@@ -730,6 +730,7 @@
             <div class="row"><button class="btn" id="cal-view" aria-expanded="false" aria-controls="cal-area">View leave calendar</button>
               <button class="btn" id="cal-print">Print leave calendar</button></div>
             <p class="muted">Sheets: Leave Calendar (dates in column A, five leave columns), Chief Review – SV, PTO Denied, Awards by Member, SV Declined, No Submission.</p>
+            ${st.finalized ? `<p class="muted">Special instances over the 5 allowed slots are only in the calendar on <a href="/admin/awards">Awards &amp; changes</a>.</p>` : ""}
             <div class="row"><span class="${st.published ? "ok" : ""}">${st.published ? "Members can see their results." : "Results are hidden from members."}</span>
               <button class="btn ${st.published ? "" : "btn-primary"}" id="publish">${st.published ? "Hide results" : "Post results to members"}</button></div>`
             : `<p class="muted">Available after sort and assign has run.</p>`}</section>

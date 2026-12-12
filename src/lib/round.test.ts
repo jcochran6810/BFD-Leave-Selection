@@ -23,9 +23,9 @@ const award = (badge: string, date: string, over = false): LedgerAward => ({
   id: Math.floor(Math.random() * 1e6), firefighterId: id(badge), badge, name: badge, date, code: "V", origin: "draw", choice: null, battalion: R.battOn(date),
   overCap: over, status: "awarded", note: null, createdAt: "", statusAt: "", statusReason: null, roundId: null, shiftChangeId: null,
 });
-function state(over: Partial<Pick<AdminState, "blocked" | "usedSlots" | "awards">> = {}): Pick<AdminState, "settings" | "members" | "blocked" | "usedSlots" | "awards"> {
+function state(over: Partial<Pick<AdminState, "blocked" | "usedSlots" | "awards">> & { today?: string } = {}): Pick<AdminState, "settings" | "members" | "blocked" | "usedSlots" | "awards"> {
   return {
-    settings: { periodStart: P.start, periodEnd: P.end } as AdminState["settings"],
+    settings: { periodStart: P.start, periodEnd: P.end, today: over.today ?? "2026-12-12" } as AdminState["settings"],
     members, blocked: over.blocked ?? {}, usedSlots: over.usedSlots ?? {}, awards: over.awards ?? [],
   };
 }
@@ -91,6 +91,25 @@ describe("the open-slot round", () => {
     ]);
     expect(plan.awards).toEqual([{ badge: "2002", date: a1, code: "V", source: "PTO", choice: null }]);
     expect(plan.denied).toEqual([{ badge: "2001", date: a1, code: "V", reason: "Already awarded leave that day" }]);
+  });
+
+  it("never gives a day already past (today or earlier): PTO is denied, an SV choice is skipped, both say why", () => {
+    const c1 = [a1, R.nextShift(a1)], c2 = [a2, R.nextShift(a2)], c3 = [a3, R.nextShift(a3)];
+    // the department's today is the first day of A tour 2: tour 1 and tour 2's first day are past
+    const plan = planRound(R, state({ today: a2 }), "late", [
+      late("2001", sub([c1, c2, c3], [{ date: a1, code: "V" }, { date: a2, code: "H" }, { date: c2[1]!, code: "V" }])),
+    ]);
+    // choice 2 starts today, so choice 3 is given; tour 2's second day is after today, so that PTO day is given
+    expect(plan.awards).toEqual([...c3.map((date) => ({ badge: "2001", date, code: "SV", source: "SV", choice: 3 })),
+      { badge: "2001", date: c2[1]!, code: "V", source: "PTO", choice: null }]);
+    expect(plan.denied).toEqual([
+      { badge: "2001", date: a1, code: "V", reason: "Already past" },
+      { badge: "2001", date: a2, code: "H", reason: "Already past" },
+    ]);
+    const none = planRound(R, state({ today: c3[1]! }), "late", [late("2001", sub([c1, c2, c3], []))]);
+    expect(none.awards).toEqual([]);
+    expect(none.review[0]!.reason).toBe(`Choice 1 already past on ${c1.map(R.fmt).join(", ")}; Choice 2 already past on ${c2.map(R.fmt).join(", ")}; Choice 3 already past on ${c3.map(R.fmt).join(", ")}`);
+    expect(none.review[0]!.choices).toEqual([c1, c2, c3]);
   });
 
   it("a day off the member's battalion is denied in the original words", () => {

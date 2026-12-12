@@ -62,6 +62,17 @@ describe("the Leave Calendar from the ledger", () => {
     expect(over[0]!.cells[0]).toMatch(/^[A-Z][a-z]{2}, 01\/\d{2}\/2027$/);
   });
 
+  it("names are repaired and written as the original site writes them (a last name that is only a suffix)", () => {
+    const s = state();
+    // a roster row saved with the suffix alone as the last name, as the original store repairs it (R.tidyName)
+    s.members["3001"] = m("3001", "John Smith", "Jr.", "B");
+    s.members["3006"] = m("3006", "Gary M", "Wills Jr", "B");
+    const ws = ledgerCalendar(R, ExcelJS, s).getWorksheet("Leave Calendar");
+    const row = ws.getRow(2 + (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${P.start}T00:00:00Z`)) / 864e5);
+    expect(row.getCell(2).value).toBe("Smith, J. V");
+    expect(row.getCell(8).value).toBe("Wills, G. V – Wedding");
+  });
+
   it("without special instances the column is there and empty", () => {
     const s = { ...state(), overCap: [], awards: [] };
     const t = calendarTable(ledgerCalendar(R, ExcelJS, s));

@@ -39,7 +39,13 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       also administer. It refuses, changing nothing, if 0003 is not applied or Station Insight
       has no `departments.timezone`. Apply it together with the site release that has the
       Awards & changes and My leave pages: once results are posted they are final, and later
-      changes are made there (the current pages keep working, with the same calls).
+      changes are made there (the current pages keep working, with the same calls). It also
+      refuses if Station Insight has no `public.is_deliverable_email` (its 0302), which it uses to
+      count "no email" the way Station Insight sends.
+- [ ] Right after 0004 is applied: run **Sort and assign** again before the first **Post results
+      to members**. Results saved before 0004 do not say who was in the draw, so posting them is
+      refused ("Run Sort and assign again before posting results"). Production has such a row
+      today (a draw saved with no selections).
 - [ ] Data API → exposed schemas: add `leave_selection` only. Never `leave_selection_private`.
       (Supabase › Project Settings › Data API › Exposed schemas.) Without it the site answers
       "not open to you" for everyone.

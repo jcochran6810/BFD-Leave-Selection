@@ -6,7 +6,9 @@
 // is left: each day's blocked slots become "blocked by an administrator + used by live
 // awards" (at most 5). Afterwards the reasons the rules wrote are put back into plain truth:
 // a day the rules call "blocked by admin" only because it is full of awarded leave is
-// "full", and a choice that overlaps leave the member already holds says so.
+// "full", and a choice that overlaps leave the member already holds says so. Days already
+// past (today or earlier, department time zone) are never given: a late request made during
+// the year can name them, and leave_selection.save_round refuses them.
 import type { AdminState, Blocked, PendingLate, PendingReselection, PtoDenied, RuleAward, Rules, SvReview, Submission } from "@/lib/v2-types";
 
 export const CAP = 5;
@@ -36,6 +38,8 @@ export function planRound(R: Rules, state: State, kind: RoundKind, requests: (Pe
   const adminBlocked = (d: string) => Math.min(CAP, state.blocked[d]?.slots ?? 0);
   const used = (d: string) => state.usedSlots[d] ?? 0;
   const blocked = augmentBlocked(state.blocked, state.usedSlots);
+  const today = state.settings.today ?? "";
+  const past = (d: string) => !!today && d <= today;
 
   // Days each member already holds (live awards, over the cap included: one award per member and day).
   const holds = new Map<string, Set<string>>();
@@ -49,23 +53,32 @@ export function planRound(R: Rules, state: State, kind: RoundKind, requests: (Pe
   const subs: Record<string, Pick<Submission, "sv" | "pto" | "svDeclined" | "svFewer">> = {};
   const original = new Map<string, string[][]>();
   const overlaps = new Map<string, Map<number, string[]>>();   // badge → choice number → days already held
+  const gone = new Map<string, Map<number, string[]>>();       // badge → choice number → days already past
   const preDenied: PtoDenied[] = [];
   for (const q of requests) {
     const m = state.members[q.badge];
     if (!m) continue;   // left the leave roster since: save_round refuses the round, and the page says to reload
-    members[q.badge] = m;
+    members[q.badge] = R.tidyName(m);   // as the original site's store gives members to the rules
     const mine = holds.get(q.firefighterId) ?? new Set<string>();
     const s = q.submission;
     original.set(q.badge, s.sv);
     const o = new Map<number, string[]>();
+    const g = new Map<number, string[]>();
     const sv = s.sv.map((block, i) => {
+      const before = block.filter(past);
+      if (before.length) { g.set(i + 1, before); return []; }
       const held = block.filter((d) => mine.has(d));
       if (!held.length) return block;
       o.set(i + 1, held);
       return [];   // the rules call an empty choice "no longer valid"; the reason is rewritten below
     });
     if (o.size) overlaps.set(q.badge, o);
+    if (g.size) gone.set(q.badge, g);
     const pto = s.pto.filter((p) => {
+      if (past(p.date)) {
+        preDenied.push({ badge: q.badge, date: p.date, code: p.code, reason: "Already past" });
+        return false;
+      }
       if (!mine.has(p.date)) return true;
       preDenied.push({ badge: q.badge, date: p.date, code: p.code, reason: "Already awarded leave that day" });
       return false;
@@ -91,6 +104,7 @@ export function planRound(R: Rules, state: State, kind: RoundKind, requests: (Pe
 
   const review = res.svReview.map((x) => {
     const o = overlaps.get(x.badge);
+    const g = gone.get(x.badge);
     const notes = x.reason.split("; ").filter(Boolean).map((note) => {
       const m = /^Choice (\d+) (blocked|full) on (.*)$/.exec(note);
       if (m) {
@@ -100,6 +114,8 @@ export function planRound(R: Rules, state: State, kind: RoundKind, requests: (Pe
                 busy.length ? `Choice ${m[1]} full on ${busy.map(R.fmt).join(", ")}` : ""].filter(Boolean).join("; ");
       }
       const v = /^Choice (\d+) no longer valid: /.exec(note);
+      const before = v ? g?.get(Number(v[1])) : undefined;
+      if (v && before) return `Choice ${v[1]} already past on ${before.map(R.fmt).join(", ")}`;
       const held = v ? o?.get(Number(v[1])) : undefined;
       if (v && held) return `Choice ${v[1]} overlaps leave already awarded on ${held.map(R.fmt).join(", ")}`;
       return note;

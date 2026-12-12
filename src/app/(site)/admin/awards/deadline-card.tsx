@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-html-link-for-pages -- "/" is the original site (public/index.html, served by src/app/route.ts): a full page load on purpose */
 // The selection deadline (decision V2) and "Send deadline notification" (V3). Nothing is ever
 // sent automatically: the reminder date is a suggestion, and the emails go out only when an
 // administrator clicks the button and confirms (owner, 2026-12-12).
@@ -25,7 +26,8 @@ export function DeadlineCard({ state, canWrite }: { state: AdminState; canWrite:
   const waiting = state.notSubmitted;
   const noEmail = waiting.filter((x) => !x.hasEmail).length;
   const toEmail = waiting.length - noEmail;
-  const canSend = canWrite && !!s.deadline && !s.finalized && waiting.length > 0;
+  // the email asks members to select their leave: not while selections are closed (submit refuses then)
+  const canSend = canWrite && !!s.deadline && !s.finalized && !s.locked && waiting.length > 0;
 
   async function save(clear = false) {
     const n = Number(days);
@@ -106,6 +108,7 @@ export function DeadlineCard({ state, canWrite }: { state: AdminState; canWrite:
         <span className="muted small">
           {s.finalized ? "Results are posted, so the deadline notification is no longer needed."
             : !s.deadline ? "Set a deadline first."
+            : s.locked ? <>Selections are closed, so members cannot select leave now. Reopen selections on the <a href="/#/admin">Administration</a> page before sending the deadline notification.</>
             : !waiting.length ? "No one is waiting to be reminded."
             : "Emails the members above, through Station Insight. Only when you click."}
         </span>

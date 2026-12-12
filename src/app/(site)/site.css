@@ -25,6 +25,11 @@ dialog.modal textarea { width: 100%; min-height: 80px; }
 .pill-over { background: #fde9d9; color: #8a3b00; }
 .pill-warn { background: #fdf3cf; color: #5c4a00; }
 .table td.wrap-cell { white-space: normal; min-width: 180px; }
+/* The scroll box is the containing block of what is inside it, so a visually hidden label
+   (position: absolute) in a wide table is clipped there and never widens the page. */
+.table-wrap { position: relative; }
+/* Awards & changes: eight columns; let the long cells wrap so Remove stays in view at 1280px. */
+.table.awards-table td { white-space: normal; }
 .table td.over { background: #fde9d9 !important; font-weight: 700; white-space: normal; }
 .table td.blocked-cell { background: #7f7f7f !important; color: #fff; font-weight: 700; }
 .table tbody th { background: transparent; color: var(--ink); font-weight: 600; padding: 7px 10px; border-bottom: 1px solid var(--line); }

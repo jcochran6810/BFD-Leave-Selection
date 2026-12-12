@@ -156,13 +156,30 @@ select lst.as_owner();
 update leave_selection.submissions set submitted_at = submitted_at - interval '3 days' where department_id = :bay;
 
 -- ---------------------------------------------------------------- 3. V3: deadline notice (sends nothing itself)
+-- 3003 (u14) has an email on the roster that is not an address a mail server can take.
+select lst.as_owner();
+update public.firefighters set email = ' Not an address ' where id = lst.ff(14);
 select lst.as_user(1);
 select lst.ok(jsonb_array_length(leave_selection.admin_state(:bay) -> 'notSubmitted') = 14, 'not submitted: 14 eligible members (19 on the leave roster, 5 submitted)');
-select lst.ok((select count(*) from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'notSubmitted') x where not (x ->> 'hasEmail')::boolean) = 1
-              and leave_selection.admin_state(:bay)::text not like '%@example.test%', 'one has no email on the roster; addresses never reach the admin page');
+select lst.ok((select count(*) from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'notSubmitted') x where not (x ->> 'hasEmail')::boolean) = 2
+              and leave_selection.admin_state(:bay)::text not like '%@example.test%',
+              'two have no email a mail server can take (blank, or not an address: Station Insight''s rule); addresses never reach the admin page');
 select lst.as_user(3);
 select lst.ok(lst.err($q$select * from leave_selection.deadline_notice_recipients(lst.bay())$q$) like 'Leave Selection administration is for%', 'a member cannot get the recipients');
 select lst.as_user(1);
+select lst.ok(leave_selection.set_setting(:bay, 'locked', true), 'selections closed');
+select lst.ok(lst.err($q$select * from leave_selection.deadline_notice_recipients(lst.bay())$q$)
+              = 'Selections are closed, so members cannot select leave now. Reopen selections on the Administration page before sending the deadline notification.',
+              'no deadline notice while selections are closed: the email would ask for what members cannot do');
+select lst.ok(leave_selection.set_setting(:bay, 'locked', false), 'selections reopened');
+-- Station Insight prepared a send, then refused it before emailing anyone: it records every
+-- recipient as failed, and that attempt does not block sending again.
+create temp table notice as select * from leave_selection.deadline_notice_recipients(:bay);
+select lst.ok((leave_selection.admin_state(:bay) #>> '{notices,0,noEmail}')::int = 2 and not (leave_selection.admin_state(:bay) #>> '{notices,0,recorded}')::boolean,
+              'before it is recorded, a notice shows the no-email count from when it started');
+select lst.ok(leave_selection.record_deadline_notice(:bay, (select jsonb_agg(jsonb_build_object('firefighter_id', firefighter_id, 'status', 'failed')) from notice)) ->> 'failed' = '14',
+              'a send refused before any email went out is recorded as failed');
+drop table notice;
 create temp table notice as select * from leave_selection.deadline_notice_recipients(:bay);
 select lst.ok((select count(*) from notice) = 14 and (select count(*) from notice where email is null) = 1
               and (select bool_and(deadline = lst.today() + 30 and period_label = lst.y()::text and link = 'https://bfdleave.stationinsight.com/') from notice)
@@ -173,14 +190,22 @@ select lst.ok(lst.err($q$select leave_selection.record_deadline_notice(lst.bay()
 select lst.as_user(1);
 select lst.ok(lst.err(format($q$select leave_selection.record_deadline_notice(lst.bay(), '[{"firefighter_id":"%s","status":"sent"}]')$q$, lst.ff(2))) = 'The notice results could not be read.', 'results for someone who was not a recipient refused');
 select lst.ok(lst.err($q$select leave_selection.record_deadline_notice(lst.bay(), '[{"firefighter_id":"x","status":"sent"}]')$q$) = 'The notice results could not be read.', 'unreadable notice results refused');
-select lst.ok(leave_selection.record_deadline_notice(:bay, (select jsonb_agg(jsonb_build_object('firefighter_id', firefighter_id, 'status', case when email is null then 'no_email' else 'sent' end)) from notice))
-              = jsonb_build_object('noticeId', (leave_selection.admin_state(:bay) #>> '{notices,0,id}')::bigint, 'sent', 13, 'failed', 0, 'noEmail', 1), 'notice results recorded');
+-- as Station Insight records it: no address it can send to is no_email
+select lst.ok(leave_selection.record_deadline_notice(:bay, (select jsonb_agg(jsonb_build_object('firefighter_id', firefighter_id,
+                'status', case when email is null or email !~ '@' then 'no_email' else 'sent' end)) from notice))
+              = jsonb_build_object('noticeId', (leave_selection.admin_state(:bay) #>> '{notices,0,id}')::bigint, 'sent', 12, 'failed', 0, 'noEmail', 2), 'notice results recorded');
 select lst.ok(lst.err($q$select leave_selection.record_deadline_notice(lst.bay(), '[]')$q$) like 'There is no deadline notice of yours waiting%', 'recorded once only');
-select lst.ok((leave_selection.admin_state(:bay) #>> '{notices,0,sent}')::int = 13 and (leave_selection.admin_state(:bay) #>> '{notices,0,recorded}')::boolean, 'admin page: the notice and its counts');
+select lst.ok((leave_selection.admin_state(:bay) #>> '{notices,0,sent}')::int = 12 and (leave_selection.admin_state(:bay) #>> '{notices,0,noEmail}')::int = 2
+              and (leave_selection.admin_state(:bay) #>> '{notices,0,recorded}')::boolean
+              and (leave_selection.admin_state(:bay) #>> '{notices,1,failed}')::int = 14 and (leave_selection.admin_state(:bay) #>> '{notices,1,noEmail}')::int = 0
+              and (leave_selection.admin_state(:bay) #>> '{notices,1,sent}')::int = 0,
+              'admin page: each notice with its recorded counts (emailed + failed + no email = members)');
+select lst.ok(lst.err($q$select * from leave_selection.deadline_notice_recipients(lst.bay())$q$) like 'A deadline notice was sent less than 5 minutes ago%', 'once emails went out, another send within 5 minutes is refused');
 select lst.as_owner();
-select lst.ok((select detail ->> 'sent' from leave_selection.audit_logs where action = 'deadline_notice_sent') = '13'
+select lst.ok((select detail ->> 'sent' from leave_selection.audit_logs where action = 'deadline_notice_sent' order by id desc limit 1) = '12'
               and not exists (select 1 from leave_selection.audit_logs where detail::text like '%@%'), 'notice audited with counts, never addresses');
 drop table notice;
+update public.firefighters set email = 'u14@example.test' where id = lst.ff(14);
 
 -- ---------------------------------------------------------------- 4. V2: late is decided in the department's time zone
 -- 2007's selection is saved one minute before midnight Chicago time at the end of the deadline day.
@@ -295,6 +320,12 @@ select lst.as_owner();
 select lst.ok(lst.err(format($q$insert into leave_selection.awards (department_id, period_start, period_end, firefighter_id, day, code, source, battalion)
                                 values (lst.bay(), make_date(lst.y(), 1, 1), make_date(lst.y(), 12, 31), lst.ff(10), '%s', 'V', 'manual', 'A')$q$, lst.t('A', 5)))
               = format('%s would have 4 members on leave with 2 slot(s) blocked: more than the 5 allowed.', lst.fmt(lst.t('A', 5))), 'the ledger itself refuses a sixth (even for the owner)');
+select lst.ok(lst.err(format($q$insert into leave_selection.awards (department_id, period_start, period_end, firefighter_id, day, code, source, battalion)
+                                values (lst.bay(), make_date(lst.y(), 1, 1), make_date(lst.y(), 12, 30), lst.ff(10), '%s', 'V', 'manual', 'A')$q$, lst.t('A', 5)))
+              = format('%s would have 4 members on leave with 2 slot(s) blocked: more than the 5 allowed.', lst.fmt(lst.t('A', 5))), '... counted by calendar day, whatever period an insert names');
+select lst.ok(lst.err(format($q$insert into leave_selection.awards (department_id, period_start, period_end, firefighter_id, day, code, source, battalion)
+                                values (lst.bay(), make_date(lst.y(), 1, 1), make_date(lst.y(), 12, 30), lst.ff(2), '%s', 'V', 'manual', 'A')$q$, lst.t('A', 4)))
+              like 'duplicate key value violates unique constraint "awards_one_live"%', 'one live award per member and calendar day, whatever period an insert names');
 select lst.ok(lst.err('delete from leave_selection.awards') like 'The Leave Selection history cannot be changed%', 'awards are never deleted');
 select lst.ok(lst.err('update leave_selection.awards set day = day + 1') like 'The Leave Selection history cannot be changed%', 'an award''s day never changes');
 select lst.ok(lst.err('truncate leave_selection.awards') like 'The Leave Selection history cannot be changed%', 'the ledger cannot be truncated');
@@ -382,6 +413,8 @@ select lst.ok((leave_selection.add_award(:bay, lst.ff(2), lst.t('A', 7), 'V', 'S
 select lst.ok(lst.err(format($q$select leave_selection.add_award(lst.bay(), '%s', '%s', 'V', '', false)$q$, lst.ff(2), lst.t('B', 3)))
               = format('%s is a B-Battalion day, not A-Battalion.', lst.fmt(lst.t('B', 3))), 'a B day before the effective date is not 2001''s');
 select lst.ok((leave_selection.add_award(:bay, lst.ff(2), lst.t('B', 15), 'H', '', false) ->> 'code') = 'H', 'a B day after it is');
+select lst.ok(lst.err(format($q$select leave_selection.add_award(lst.bay(), '%s', '%s', 'V', '', false)$q$, lst.ff(10), to_char(lst.today(), 'YYYY-MM-DD')))
+              = format('%s is not after today. Awards can be added from tomorrow on.', lst.fmt(to_char(lst.today(), 'YYYY-MM-DD'))), 'awards by hand: not today or earlier, as for open days');
 
 -- ---------------------------------------------------------------- 10. V7: over the 5 allowed slots (owner D)
 -- Z = B tour 16: the four B members are given leave by hand and one slot is blocked.
@@ -478,6 +511,15 @@ select lst.ok(leave_selection.my_leave(:bay) #>> '{outcomes,denied,0,reason}' = 
 select lst.ok(leave_selection.submit_reselection(:bay, '2001', '[]', '[]', true, false) #>> '{errors,0}' like 'A new selection is open only after%', 'a processed reselection cannot be resubmitted');
 
 -- ---------------------------------------------------------------- 13. V4: open-slot round, late requests after
+-- A request that names a day already past (here: today, put in by hand) is never awarded.
+select lst.as_owner();
+update leave_selection.submissions set pto = pto || jsonb_build_array(jsonb_build_object('date', to_char(lst.today(), 'YYYY-MM-DD'), 'code', 'V')) where firefighter_id = lst.ff(9);
+select lst.as_user(1);
+select lst.ok(lst.err(format($q$select leave_selection.save_round(lst.bay(), 'late', '{2006,2008}', '[%s]', '[]', '[]')$q$, lst.a('2008', to_char(lst.today(), 'YYYY-MM-DD'))))
+              = format('The round cannot be saved (badge 2008): %s is not after today. Reload the page and run the round again.', lst.fmt(to_char(lst.today(), 'YYYY-MM-DD'))),
+              'late round: never a day already past');
+select lst.as_owner();
+update leave_selection.submissions set pto = pto - (jsonb_array_length(pto) - 1) where firefighter_id = lst.ff(9);
 select lst.as_user(1);
 select lst.ok(lst.err(format($q$select leave_selection.save_round(lst.bay(), 'late', '{2006,2008}', '[%s]', '[]', '[]')$q$, lst.a('2001', lst.t('B', 23))))
               like 'The round names badge 2001, which has no waiting request in this group.%', 'late round: on-time members are not in it');
@@ -508,6 +550,27 @@ select lst.as_user(3);
 select lst.ok(leave_selection.my_leave(:bay) -> 'member' = 'null' and leave_selection.my_leave(:bay) -> 'rosterProblems' ? 'no shift (A, B or C)', 'off the A/B/C roster: My leave says why');
 select lst.ok(lst.err(format($q$select leave_selection.request_open_day(lst.bay(), '%s', 'V')$q$, lst.t('A', 6))) like 'Open days are for members on the leave roster.%', 'and no open days');
 
+-- ---------------------------------------------------------------- 14b. V5: a second shift change for the same member, in order
+-- 2001 (A to B, effective A tour 10) moves again, B to C. The battalion of each day reads the
+-- approved changes in order of their effective dates, so the second must come after the first.
+select lst.as_owner();
+update public.firefighters set shift = 'C' where id = lst.ff(2);
+select lst.as_user(1);
+select lst.ok((select x ->> 'fromBattalion' || '>' || (x ->> 'toBattalion') from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'shiftChanges') x where x ->> 'badge' = '2001') = 'B>C',
+              'Shift changes: 2001 again, B to C (the A days before the first change are not listed)');
+select lst.ok(lst.err(format($q$select leave_selection.approve_release(lst.bay(), '%s', '%s', '')$q$, lst.ff(2), lst.t('A', 9)))
+              = format('The effective date must be after this member''s last approved shift change (%s).', lst.fmt(lst.t('A', 10))), 'a second change cannot take effect before the first');
+select lst.ok(lst.err(format($q$select leave_selection.approve_release(lst.bay(), '%s', '%s', '')$q$, lst.ff(2), lst.t('A', 10)))
+              = format('The effective date must be after this member''s last approved shift change (%s).', lst.fmt(lst.t('A', 10))), 'nor on the same day');
+select lst.ok((leave_selection.approve_release(:bay, lst.ff(2), lst.t('B', 20), 'Moved to C shift') ->> 'released')::int = 1, 'B to C from B tour 20: the B day after it (B tour 21) is released');
+select lst.as_owner();
+select lst.ok(leave_selection_private.battalion_on(:bay, lst.ff(2), lst.tour('A', 4)) = 'A'
+              and leave_selection_private.battalion_on(:bay, lst.ff(2), lst.tour('B', 18)) = 'B'
+              and leave_selection_private.battalion_on(:bay, lst.ff(2), lst.tour('B', 21)) = 'C', 'battalion of each day: A before the first change, B between, C after the second');
+select lst.as_user(1);
+select lst.ok(not exists (select 1 from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'shiftChanges') x where x ->> 'badge' = '2001'),
+              'nothing of 2001 left to review: each kept day is on the battalion 2001 worked that day');
+
 -- ---------------------------------------------------------------- 15. V7: remove an award, with a reason
 select lst.as_user(1);
 select x ->> 'id' as x1award from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'awards') x
@@ -529,11 +592,48 @@ select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.my_leav
 -- ---------------------------------------------------------------- 16. tenant isolation between departments
 select lst.as_user(20);
 select lst.ok(leave_selection.set_period(:other, make_date(lst.y(), 1, 1)::text, make_date(lst.y(), 12, 31)::text), 'Elsewhere: its own period');
+select lst.ok((leave_selection.submit(:other, '9001', '[]', jsonb_build_array(lst.pto('A', 5)), true, false) ->> 'ok')::boolean, 'Elsewhere: 9001 submits');
 select lst.as_user(21);
 select lst.ok((leave_selection.submit(:other, '9002', '[]', jsonb_build_array(lst.pto('A', 4)), true, false) ->> 'ok')::boolean, 'Elsewhere: a member submits');
+-- 9001's roster record has a problem when Sort and assign runs: the page does not give that
+-- selection to the rules, so it is not "in the draw" either.
+select lst.as_owner();
+update public.firefighters set shift = 'Days' where id = lst.ff(20);
 select lst.as_user(20);
+select lst.ok(not (leave_selection.admin_state(:other) -> 'submissions' ? '9001'), 'Elsewhere: 9001 (roster problem) is not given to the draw');
 select lst.ok(leave_selection.save_results(:other, jsonb_build_object('awards', jsonb_build_array(lst.a('9002', lst.t('A', 4))))), 'Elsewhere: draw saved');
-select lst.ok(leave_selection.set_setting(:other, 'published', true), 'Elsewhere: posted (final)');
+-- results saved before 0004 do not say who was in the draw: posting them is refused
+select lst.as_owner();
+update leave_selection.results set draw_members = null where department_id = :other;
+select lst.as_user(20);
+select lst.ok(lst.err($q$select leave_selection.set_setting(lst.other(), 'published', true)$q$)
+              = 'These results were saved before this update. Run Sort and assign again before posting results.', 'posting a draw saved before 0004 is refused');
+select lst.ok(leave_selection.save_results(:other, jsonb_build_object('awards', jsonb_build_array(lst.a('9002', lst.t('A', 4))))), 'Elsewhere: Sort and assign run again');
+-- a selection saved after Sort and assign: posting is refused until it runs again
+select lst.ok(leave_selection.set_setting(:other, 'locked', false), 'Elsewhere: selections reopened');
+select lst.as_user(21);
+select lst.ok((leave_selection.submit(:other, '9002', '[]', jsonb_build_array(lst.pto('A', 4)), true, false) ->> 'ok')::boolean, 'Elsewhere: 9002 saves again after the draw');
+select lst.as_user(20);
+select lst.ok(lst.err($q$select leave_selection.set_setting(lst.other(), 'published', true)$q$)
+              = 'Selections changed after Sort and assign was last run. Run Sort and assign again before posting results.', 'a selection saved after the draw: posting refused');
+select lst.ok(leave_selection.save_results(:other, jsonb_build_object('awards', jsonb_build_array(lst.a('9002', lst.t('A', 4))))), 'Elsewhere: Sort and assign run again');
+-- 9001's record fixed before posting: an on-time selection the draw never saw: refused
+select lst.as_owner();
+update public.firefighters set shift = 'A' where id = lst.ff(20);
+select lst.as_user(20);
+select lst.ok(lst.err($q$select leave_selection.set_setting(lst.other(), 'published', true)$q$)
+              = 'Selections changed after Sort and assign was last run. Run Sort and assign again before posting results.', 'an on-time selection the draw did not see: posting refused');
+select lst.as_owner();
+update public.firefighters set shift = 'Days' where id = lst.ff(20);
+select lst.as_user(20);
+select lst.ok(leave_selection.set_setting(:other, 'published', true), 'Elsewhere: posted (final), 9001''s record still has a problem');
+select lst.as_owner();
+select lst.ok((select not (lst.ff(20) = any (draw_members)) and lst.ff(21) = any (draw_members) from leave_selection.finalisations where department_id = :other),
+              'Elsewhere: in the draw, 9002 only');
+update public.firefighters set shift = 'A' where id = lst.ff(20);
+select lst.as_user(20);
+select lst.ok((select array_agg(x ->> 'key') from jsonb_array_elements(leave_selection.admin_state(:other) -> 'pendingLate') x) = array['9001'],
+              'once the record is fixed, 9001''s on-time selection waits for the open-slot round');
 select lst.ok(jsonb_array_length(leave_selection.admin_state(:other) -> 'awards') = 1 and lst.used(:other, lst.t('A', 4)) = 1 and lst.used(:bay, lst.t('A', 4)) = 5,
               'each department counts its own slots');
 select x ->> 'id' as elsewhere_award from jsonb_array_elements(leave_selection.admin_state(:other) -> 'awards') x \gset
@@ -582,10 +682,27 @@ update public.departments set subscription_status = 'active' where id = :bay;
 
 -- ---------------------------------------------------------------- 18. a new period is a new ledger; the old one stays final
 select lst.as_user(1);
+select lst.ok(lst.err(format($q$select leave_selection.set_period(lst.bay(), '%s', '%s')$q$, make_date(lst.y(), 1, 1), make_date(lst.y(), 12, 30)))
+              = format('Results for %s – %s are posted and final, so a new selection period cannot overlap it. To work on that period again, set exactly those dates.',
+                       to_char(make_date(lst.y(), 1, 1), 'MM/DD/YYYY'), to_char(make_date(lst.y(), 12, 31), 'MM/DD/YYYY')),
+              'a posted period cannot be edited (end date one day earlier): its days would start a second, empty ledger');
+select lst.ok(lst.err(format($q$select leave_selection.set_period(lst.bay(), '%s', '%s')$q$, make_date(lst.y(), 7, 1), make_date(lst.y() + 1, 6, 30)))
+              like 'Results for % are posted and final, so a new selection period cannot overlap it.%', 'nor overlapped from one side');
+select lst.as_owner();
+select lst.ok((select period_start = make_date(lst.y(), 1, 1) and period_end = make_date(lst.y(), 12, 31) and published from leave_selection.settings where department_id = :bay),
+              'a refused period change changes nothing');
+select lst.as_user(1);
 select lst.ok(leave_selection.set_period(:bay, make_date(lst.y() + 1, 1, 1)::text, make_date(lst.y() + 1, 12, 31)::text), 'next year''s period');
 select lst.ok(not (leave_selection.admin_state(:bay) #>> '{settings,finalized}')::boolean and leave_selection.admin_state(:bay) #>> '{settings,deadline}' = ''
-              and jsonb_array_length(leave_selection.admin_state(:bay) -> 'awards') = 0, 'a new period: not final, no deadline, an empty ledger');
-select lst.ok(leave_selection.set_period(:bay, make_date(lst.y(), 1, 1)::text, make_date(lst.y(), 12, 31)::text), 'back to the test year');
+              and not (leave_selection.admin_state(:bay) #>> '{settings,published}')::boolean
+              and jsonb_array_length(leave_selection.admin_state(:bay) -> 'awards') = 0, 'a new period: not final, no deadline, an empty ledger, results hidden');
+select lst.ok(leave_selection.clear_selections(:bay), 'Start over is allowed in the new period');
+select lst.ok(leave_selection.save_results(:bay, '{"awards":[]}'), 'Sort and assign for the new period');
+select lst.ok(leave_selection.set_setting(:bay, 'published', true), 'the new period''s results posted');
+select lst.ok((leave_selection.admin_state(:bay) #>> '{settings,finalized}')::boolean and (leave_selection.admin_state(:bay) #>> '{settings,published}')::boolean,
+              'posting the new period''s results makes them final');
+select lst.ok(lst.err($q$select leave_selection.save_results(lst.bay(), '{"awards":[]}')$q$) like 'Results are posted and final%', 'the new period is final');
+select lst.ok(leave_selection.set_period(:bay, make_date(lst.y(), 1, 1)::text, make_date(lst.y(), 12, 31)::text), 'back to the test year (exactly its dates)');
 select lst.ok((leave_selection.admin_state(:bay) #>> '{settings,finalized}')::boolean
               and lst.err($q$select leave_selection.save_results(lst.bay(), '{"awards":[]}')$q$) like 'Results are posted and final%', 'the test year is still final');
 
@@ -601,7 +718,7 @@ select lst.ok((select count(*) from leave_selection.audit_logs where action = 'a
               = (select count(*) from leave_selection.awards where source = 'open_day')
               and (select count(*) from leave_selection.audit_logs where action = 'award_removed') = 1
               and (select count(*) from leave_selection.audit_logs where action = 'open_slot_round_saved') = 2
-              and (select count(*) from leave_selection.audit_logs where action = 'shift_change_release_approved') = 3, 'one audit row per award, removal, round and release');
+              and (select count(*) from leave_selection.audit_logs where action = 'shift_change_release_approved') = 4, 'one audit row per award, removal, round and release');
 select lst.ok(lst.err('update leave_selection.shift_changes set note = ''x''') like 'The Leave Selection history cannot be changed%'
               and lst.err('delete from leave_selection.rounds') like 'The Leave Selection history cannot be changed%'
               and lst.err('delete from leave_selection.finalisations') like 'The Leave Selection history cannot be changed%'
@@ -612,11 +729,11 @@ select lst.ok(lst.err('update leave_selection.shift_changes set note = ''x''') l
               'decisions, rounds, finalisations, reselections and notices are append-only; a released award never comes back');
 select lst.ok(not exists (select 1 from leave_selection.awards a
                            where a.status = 'awarded' and not a.over_cap
-                           group by a.department_id, a.period_start, a.period_end, a.day
+                           group by a.department_id, a.day
                           having count(*) + coalesce((select b.slots from leave_selection.blocked_days b where b.department_id = a.department_id and b.day = a.day), 0) > 5),
-              'invariant: no day has more than 5 on leave, blocked slots counted');
+              'invariant: no calendar day has more than 5 on leave, blocked slots counted, whatever the period');
 select lst.ok(not exists (select 1 from leave_selection.awards a where a.status = 'awarded'
-                           group by a.department_id, a.period_start, a.period_end, a.firefighter_id, a.day having count(*) > 1), 'invariant: one live award per member and day');
+                           group by a.department_id, a.firefighter_id, a.day having count(*) > 1), 'invariant: one live award per member and calendar day, whatever the period');
 select lst.ok(not exists (select 1 from leave_selection.awards a where a.over_cap and not exists (
                             select 1 from leave_selection.shift_changes sc where sc.department_id = a.department_id and sc.firefighter_id = a.firefighter_id
                                and sc.decision = 'approved' and sc.period_start = a.period_start)), 'invariant: over the cap only with an approved shift change');

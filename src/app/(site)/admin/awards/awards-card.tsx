@@ -157,7 +157,7 @@ export function AwardsCard({ state, canWrite, special }: { state: AdminState; ca
       <p className="small" aria-live="polite">{shown.length} award{shown.length === 1 ? "" : "s"}{pages > 1 ? ` · page ${at + 1} of ${pages}` : ""}</p>
       <Message msg={msg} />
       {rows.length ? (
-        <div className="table-wrap"><table className="table">
+        <div className="table-wrap"><table className="table awards-table">
           <caption className="visually-hidden">Awards</caption>
           <thead><tr><th scope="col">Day</th><th scope="col">Member</th><th scope="col">Code</th><th scope="col">How</th><th scope="col">Battalion</th><th scope="col">Status</th><th scope="col">Note</th><th scope="col"><span className="visually-hidden">Actions</span></th></tr></thead>
           <tbody>{rows.map((a) => (
