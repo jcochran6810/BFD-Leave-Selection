@@ -17,6 +17,8 @@ proves `legacy/` matches its manifest and `public/` matches the original byte fo
 | `js/app.js` | Badge box starts with the member's own badge | Members sign in, so the site knows who they are |
 |  | Admin page: no password form; explains who administers | Admin rights come from the roster, not a password |
 |  | Roster card shows the Station Insight roster (counts, records to fix with links, day staff, rank dates, administrators) instead of the Excel upload | One roster for all of Station Insight |
+|  | A promoted member with no rank date on the roster shows "Not set" (roster table, profile) instead of the hire date the rules fall back to | The hire date was being read as their rank date |
+|  | Results card: "View leave calendar" and "Print leave calendar" under the Excel download, showing the Leave Calendar sheet of that same workbook | Admins asked to see and print it without Excel |
 
 ## Behaviour that moved to the database (same results as the original)
 | Original (Google Sheet / Apps Script) | Now |
