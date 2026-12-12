@@ -11,9 +11,12 @@ end $$;
 create schema if not exists extensions;
 create extension if not exists pgcrypto schema extensions;
 create schema auth;
-create table auth.users (id uuid primary key, email text, encrypted_password text, raw_app_meta_data jsonb not null default '{}',
+create table auth.users (id uuid primary key, email varchar(255), encrypted_password text, raw_app_meta_data jsonb not null default '{}',
   raw_user_meta_data jsonb not null default '{}', updated_at timestamptz);
-create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users, factor_type text not null default 'totp', status text not null default 'verified');
+-- types as in Supabase Auth (checked against the live project)
+create type auth.factor_type as enum ('totp', 'webauthn', 'phone');
+create type auth.factor_status as enum ('unverified', 'verified');
+create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users, factor_type auth.factor_type not null default 'totp', status auth.factor_status not null default 'verified');
 create function auth.jwt() returns jsonb language sql stable as $$
   select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
 create function auth.uid() returns uuid language sql stable as $$ select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
