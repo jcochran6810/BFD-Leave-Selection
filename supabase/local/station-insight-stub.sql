@@ -2,6 +2,10 @@
 -- Selection reads. It is the integration CONTRACT: the tables below, read by id.
 -- Never applied to a real project. Synthetic data only. (Same shape as Map
 -- Testing's stub, plus stations and staffing profiles for the roster.)
+-- The roster row holds both of a member's dates: hire_date, and rank_date (the date
+-- they took their current rank; Station Insight 0404). Station Insight keeps the
+-- staffing profile's hire_date and rank_effective_date as mirrors of them; this stub
+-- has no such trigger, so tests can make the two differ and prove which one is read.
 do $$ begin
   if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
   if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
@@ -48,6 +52,7 @@ create table public.firefighters (
   identifier text not null, first_name text, last_name text, badge_number text, rank text, shift text, platoon text,
   station_id uuid references public.stations, initials text, email text,
   profile_id uuid references auth.users, active boolean not null default true, deleted_at timestamptz, hire_date date,
+  rank_date date,
   created_at timestamptz not null default now(),
   unique (department_id, identifier));
 create table public.member_staffing_profiles (
