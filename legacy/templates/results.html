@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}My Results{% endblock %}
+{% block page %}results{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Leave Awards · {{ period_label }}</h1>
+  {% if published %}
+  <p>Enter your badge number to see the days you were awarded.</p>
+  {% else %}
+  <p>Results have not been posted yet. Check back after the selection closes and leave has been assigned.</p>
+  {% endif %}
+</section>
+{% if published %}
+<div id="badge-step" class="card">
+  <label for="badge" class="label">Badge number</label>
+  <input id="badge" class="input input-badge" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000" autofocus>
+  <div id="badge-suggest" class="suggest" aria-live="polite"></div>
+</div>
+<div id="flow"></div>
+{% endif %}
+{% endblock %}

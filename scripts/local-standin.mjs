@@ -1,0 +1,134 @@
+// LOCAL ONLY. Stands in for Station Insight's sign-in and for Supabase (auth + Data API)
+// so the whole site can be tried on a laptop against a LOCAL Postgres loaded with
+// supabase/local/*.sql and the migrations. It refuses any database host that is not local.
+//
+//   node scripts/local-standin.mjs            (listens on http://localhost:54321)
+//   env: PGHOST PGPORT PGUSER PGDATABASE (default /tmp, 5433, postgres, ls_demo)
+//        LS_SITE (the site's origin, default http://localhost:3000)
+//
+// Like the real thing: every database call runs as role "authenticated" with the
+// caller's token claims, so the migrations' functions decide everything.
+// Unlike the real thing: every password is "demo", and tokens are signed with a
+// random key made at start-up (restarting signs everyone out).
+import { createServer } from "node:http";
+import { createHmac, randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
+
+const PORT = Number(process.env.LS_STANDIN_PORT ?? 54321);
+const SITE = process.env.LS_SITE ?? "http://localhost:3000";
+const PG = {
+  PGHOST: process.env.PGHOST ?? "/tmp", PGPORT: process.env.PGPORT ?? "5433",
+  PGUSER: process.env.PGUSER ?? "postgres", PGDATABASE: process.env.PGDATABASE ?? "ls_demo",
+};
+if (!/^(\/|localhost$|127\.0\.0\.1$)/.test(PG.PGHOST)) { console.error(`Refusing non-local database host ${PG.PGHOST}`); process.exit(2); }
+
+const KEY = randomBytes(32);
+const b64 = (v) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
+function sign(claims) {
+  const head = b64({ alg: "HS256", typ: "JWT" }), body = b64(claims);
+  return `${head}.${body}.${createHmac("sha256", KEY).update(`${head}.${body}`).digest("base64url")}`;
+}
+function verify(token) {
+  const [h, b, s] = String(token ?? "").split(".");
+  if (!h || !b || !s || createHmac("sha256", KEY).update(`${h}.${b}`).digest("base64url") !== s) return null;
+  const claims = JSON.parse(Buffer.from(b, "base64url").toString("utf8"));
+  return claims.exp > Date.now() / 1000 ? claims : null;
+}
+const refreshTokens = new Map();
+function tokensFor(userId, email) {
+  const now = Math.floor(Date.now() / 1000);
+  const access_token = sign({ sub: userId, email, role: "authenticated", aud: "authenticated", aal: "aal1", iat: now, exp: now + 3600 });
+  const refresh_token = randomBytes(16).toString("hex");
+  refreshTokens.set(refresh_token, { userId, email });
+  return { access_token, refresh_token, token_type: "bearer", expires_in: 3600 };
+}
+
+/** Run SQL through psql; returns { rows } or { error: { code, message } }. */
+function psql(sql) {
+  const r = spawnSync("psql", ["-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"], { input: `\\set VERBOSITY verbose\n${sql}`, env: { ...process.env, ...PG }, encoding: "utf8" });
+  if (r.status !== 0) {
+    const m = /ERROR:\s+([0-9A-Z]{5}):\s+(.*)/.exec(r.stderr ?? "");
+    return { error: { code: m?.[1] ?? "XX000", message: m?.[2] ?? (r.stderr || "database error").trim(), details: null, hint: null } };
+  }
+  return { rows: r.stdout.split("\n").filter((l) => l.length) };
+}
+const lit = (v) => `'${String(v).replace(/'/g, "''")}'`;
+
+/** One Data API call: leave_selection.<fn>(named args) as the token's holder. */
+function rpc(fn, args, claims) {
+  if (!/^[a-z_]+$/.test(fn)) return { status: 404, body: { code: "PGRST202", message: "No such function" } };
+  const meta = psql(`select proretset, coalesce(array_to_json(proargnames)::text, '[]'), coalesce(array_to_json(array(select format_type(t, null) from unnest(proargtypes) t))::text, '[]')
+    from pg_proc where pronamespace = 'leave_selection'::regnamespace and proname = ${lit(fn)} limit 1`);
+  if (meta.error || !meta.rows[0]) return { status: 404, body: { code: "PGRST202", message: `Could not find the function leave_selection.${fn}` } };
+  const [retset, namesJson, typesJson] = meta.rows[0].split("|");
+  const names = JSON.parse(namesJson), types = JSON.parse(typesJson);
+  const parts = Object.entries(args ?? {}).map(([k, v]) => {
+    const i = names.indexOf(k);
+    if (i < 0 || !/^p_[a-z_]+$/.test(k)) throw new Error(`unknown argument ${k}`);
+    const j = `${lit(JSON.stringify(v))}::jsonb`, t = types[i];
+    const expr = t === "jsonb" ? j : t.endsWith("[]") ? `array(select jsonb_array_elements_text(${j}))::${t}` : `(${j} #>> '{}')::${t}`;
+    return `${k} => ${expr}`;
+  });
+  const call = `leave_selection.${fn}(${parts.join(", ")})`;
+  const select = retset === "t" ? `select coalesce(json_agg(t), '[]') from ${call} t;` : `select coalesce(to_json(${call}), 'null');`;
+  const out = psql(`begin;\nset local role authenticated;\nset local "request.jwt.claims" to ${lit(JSON.stringify(claims ?? { role: "anon" }))};\n${select}\ncommit;`);
+  if (out.error) return { status: out.error.code === "42501" ? 403 : 400, body: out.error };
+  return { status: 200, body: JSON.parse(out.rows.join("\n") || "null") };
+}
+
+/** Station Insight's module sign-in, the local way: department code + identifier or email + "demo". */
+function signIn({ department, login, password }) {
+  if (password !== "demo") return { status: 401, body: { error: "Those details did not match. (Local stand-in: every password is \"demo\".)" } };
+  const q = psql(`select u.id, u.email from public.departments d
+      join public.firefighters f on f.department_id = d.id and f.active and f.deleted_at is null
+      join auth.users u on u.id = f.profile_id
+     where lower(d.sign_in_code) = lower(${lit(department)})
+       and (lower(f.identifier) = lower(${lit(login)}) or lower(f.email) = lower(${lit(login)}) or lower(u.email) = lower(${lit(login)}))
+     limit 1`);
+  if (q.error || !q.rows[0]) return { status: 401, body: { error: "Those details did not match." } };
+  const [id, email] = q.rows[0].split("|");
+  return { status: 200, body: tokensFor(id, email) };
+}
+
+const send = (res, status, body, extra = {}) => {
+  res.writeHead(status, { "content-type": "application/json", ...extra });
+  res.end(JSON.stringify(body));
+};
+const readBody = (req) => new Promise((ok) => { let s = ""; req.on("data", (c) => (s += c)); req.on("end", () => { try { ok(JSON.parse(s || "{}")); } catch { ok({}); } }); });
+const bearer = (req) => verify((req.headers.authorization ?? "").replace(/^Bearer /, ""));
+
+createServer(async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  const cors = { "access-control-allow-origin": SITE, "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type", vary: "Origin" };
+  try {
+    if (url.pathname === "/api/modules/leave-selection/sign-in") {
+      if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); }
+      const r = signIn(await readBody(req));
+      return send(res, r.status, r.body, cors);
+    }
+    if (url.pathname === "/auth/v1/user") {
+      const c = bearer(req);
+      return c ? send(res, 200, { id: c.sub, email: c.email, aud: "authenticated", role: "authenticated", is_anonymous: false })
+        : send(res, 401, { code: 401, error_code: "bad_jwt", msg: "invalid JWT" });
+    }
+    if (url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "refresh_token") {
+      const { refresh_token } = await readBody(req);
+      const who = refreshTokens.get(refresh_token);
+      if (!who) return send(res, 400, { error: "invalid_grant" });
+      refreshTokens.delete(refresh_token);
+      return send(res, 200, tokensFor(who.userId, who.email));
+    }
+    if (url.pathname === "/auth/v1/logout") { res.writeHead(204); return res.end(); }
+    const m = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(url.pathname);
+    if (m && req.method === "POST") {
+      if ((req.headers["content-profile"] ?? "leave_selection") !== "leave_selection") return send(res, 406, { code: "PGRST106", message: "The schema must be leave_selection" });
+      const claims = bearer(req);
+      if (!claims && req.headers.authorization && !req.headers.authorization.includes("sb_publishable")) return send(res, 401, { code: "PGRST301", message: "JWT expired" });
+      const r = rpc(m[1], await readBody(req), claims);
+      return send(res, r.status, r.body);
+    }
+    send(res, 404, { error: "not found" });
+  } catch (e) {
+    send(res, 400, { code: "22023", message: String(e.message ?? e) });
+  }
+}).listen(PORT, () => console.log(`local stand-in on http://localhost:${PORT} (database ${PG.PGDATABASE} via ${PG.PGHOST})`));

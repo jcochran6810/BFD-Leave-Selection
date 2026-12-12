@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block page %}select{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Annual Leave Selection</h1>
+  <p>Enter your badge number to choose your seniority vacation and single PTO days for {{ period_label }}.</p>
+  {% if locked %}<div class="alert alert-error">Selections are closed. You can still view what you submitted, and your results once they are posted.</div>{% endif %}
+</section>
+<div id="badge-step" class="card">
+  <label for="badge" class="label">Badge number</label>
+  <div class="row">
+    <input id="badge" class="input input-badge" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000" autofocus>
+  </div>
+  <div id="badge-suggest" class="suggest" aria-live="polite"></div>
+</div>
+<div id="flow"></div>
+{% endblock %}

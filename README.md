@@ -1,0 +1,50 @@
+# Station Insight · Leave Selection (Baytown Fire Department)
+
+Baytown Fire Department's annual leave selection, as a Station Insight module at
+`leave.stationinsight.com`. **Baytown only**: no other department can see or open it.
+
+- **The site is the original, used as is.** `public/` is
+  [texasfirehat/bfd-leave-selection](https://texasfirehat.github.io/bfd-leave-selection/) (`docs/`,
+  commit in `legacy/SOURCE.txt`). The whole original repository is kept untouched in `legacy/`.
+  Only three small, reviewed edits were made (see `docs/changes-from-original.md`);
+  `pnpm test:legacy-unchanged` fails on any other change.
+- **Same sign-in as Station Insight and Map Testing.** Department code + identifier or email +
+  password, checked by Station Insight; an authenticator code if the person set one up. No
+  separate admin password. No fingerprint sign-in.
+- **One roster.** The roster is read live from the department's Station Insight roster — the same
+  one Station Insight, Map Testing and every other module use. Nothing is uploaded or copied: a
+  change made in Station Insight shows here at once.
+- **Administrators** come from that roster: Battalion and Division Chiefs, Assistant Chiefs, the
+  Fire Chief, the Captains assigned to South Command (one per shift), and Station Insight department
+  administrators. Members select leave for their own badge only.
+- **Same database** (the Station Insight Supabase project), in its own `leave_selection` schema.
+  The app holds no service-role key; every request runs as the signed-in person and the database
+  functions decide. Every submission is checked in the database by a port of the original
+  `rules.js`, proven identical on tens of thousands of generated cases.
+
+## Layout
+| Path | What |
+|---|---|
+| `public/` | The original site (+ `js/store-stationinsight.js`, the Station Insight backend) |
+| `legacy/` | The original repository, untouched |
+| `src/` | Sign-in pages, session cookies, `/api/leave` (one database function per request) |
+| `supabase/migrations/` | `0001_foundation.sql` (schema, rules, access), `0002_baytown.sql` (Baytown + admin ranks) |
+| `supabase/tests/`, `scripts/db-test.sh` | Access tests and the rules parity test (local Postgres only) |
+| `supabase/local/`, `scripts/local-*.{sh,mjs}` | A made-up Baytown and a stand-in for Station Insight, to try it locally |
+| `docs/` | What changed from the original, owner setup checklist |
+
+## Checks
+```bash
+pnpm install
+pnpm check            # lint, typecheck, unit + original rules tests, original-unchanged, build
+pnpm test:db          # needs a local Postgres (PGHOST/PGPORT); never a hosted one
+```
+
+## Try it locally (made-up data)
+```bash
+pnpm local:db                                   # local Postgres → database ls_demo
+pnpm local:standin                              # stand-in Station Insight on :54321
+NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_local NEXT_PUBLIC_STATION_INSIGHT_URL=http://localhost:54321 pnpm build && pnpm start
+pnpm test:browser                               # walks the site in Chromium
+```
+Sign in with department `baytownfd`, identifier `bc-a` (administrator) or `ff-1` (member), password `demo`.

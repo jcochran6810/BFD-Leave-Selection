@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<section class="hero"><h1>Administrator sign in</h1></section>
+<form method="post" class="card narrow">
+  <label class="label" for="password">Password</label>
+  <input class="input" type="password" id="password" name="password" autofocus>
+  <button class="btn btn-primary" type="submit">Sign in</button>
+</form>
+{% endblock %}

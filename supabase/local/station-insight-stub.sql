@@ -1,0 +1,53 @@
+-- LOCAL DEVELOPMENT ONLY — a stand-in for the parts of Station Insight that Leave
+-- Selection reads. It is the integration CONTRACT: the tables below, read by id.
+-- Never applied to a real project. Synthetic data only. (Same shape as Map
+-- Testing's stub, plus stations and staffing profiles for the roster.)
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+  if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin bypassrls; end if;
+end $$;
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto schema extensions;
+create schema auth;
+create table auth.users (id uuid primary key, email text, encrypted_password text, raw_app_meta_data jsonb not null default '{}',
+  raw_user_meta_data jsonb not null default '{}', updated_at timestamptz);
+create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users, factor_type text not null default 'totp', status text not null default 'verified');
+create function auth.jwt() returns jsonb language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
+create function auth.uid() returns uuid language sql stable as $$ select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
+create function auth.role() returns text language sql stable as $$ select coalesce(auth.jwt() ->> 'role', 'anon') $$;
+grant usage on schema auth to anon, authenticated, service_role;
+grant execute on all functions in schema auth to anon, authenticated, service_role;
+
+create type public.department_role as enum ('department_admin', 'manager', 'member');
+create type public.department_module as enum ('bunker_gear', 'air_packs', 'map_testing', 'leave_selection');
+create type public.subscription_status as enum ('trialing', 'active', 'past_due', 'canceled', 'dormant');
+
+create table public.profiles (id uuid primary key references auth.users, email text, full_name text);
+create table public.departments (
+  id uuid primary key default gen_random_uuid(), name text not null, slug text not null unique,
+  subscription_status public.subscription_status not null default 'trialing', active boolean not null default true,
+  sign_in_code text unique);
+create table public.department_members (
+  id uuid primary key default gen_random_uuid(), department_id uuid not null references public.departments on delete cascade,
+  user_id uuid not null references auth.users, role public.department_role not null default 'member',
+  module_access public.department_module[] not null default '{}', active boolean not null default true,
+  unique (department_id, user_id));
+create table public.department_modules (
+  id uuid primary key default gen_random_uuid(), department_id uuid not null references public.departments on delete cascade,
+  module public.department_module not null, enabled boolean not null default true, unique (department_id, module));
+create table public.stations (
+  id uuid primary key default gen_random_uuid(), department_id uuid not null references public.departments on delete cascade, name text not null);
+create table public.firefighters (
+  id uuid primary key default gen_random_uuid(), department_id uuid not null references public.departments on delete cascade,
+  identifier text not null, first_name text, last_name text, badge_number text, rank text, shift text, platoon text,
+  station_id uuid references public.stations, initials text, email text,
+  profile_id uuid references auth.users, active boolean not null default true, deleted_at timestamptz, hire_date date,
+  created_at timestamptz not null default now(),
+  unique (department_id, identifier));
+create table public.member_staffing_profiles (
+  id uuid primary key default gen_random_uuid(), department_id uuid not null references public.departments on delete cascade,
+  firefighter_id uuid not null references public.firefighters on delete cascade unique,
+  rank_effective_date date, hire_date date, seniority_date date);

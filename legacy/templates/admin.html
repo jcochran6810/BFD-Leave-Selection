@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<section class="hero hero-row">
+  <h1>Administration</h1>
+  <form method="post" action="{{ url_for('admin_logout') }}"><button class="btn btn-ghost">Sign out</button></form>
+</section>
+
+{% if default_password %}
+<div class="alert alert-error">The admin password is still the default. Set the <code>ADMIN_PASSWORD</code> environment variable before members use the site.</div>
+{% endif %}
+
+<div class="stats">
+  <div class="stat"><span class="stat-num">{{ members|length }}</span><span class="stat-label">Members on roster</span></div>
+  <div class="stat"><span class="stat-num">{{ submitted }}</span><span class="stat-label">Submitted</span></div>
+  <div class="stat"><span class="stat-num">{{ members|length - submitted }}</span><span class="stat-label">Not yet submitted</span></div>
+  <div class="stat"><span class="stat-num {{ 'ok' if not locked else 'warn' }}">{{ 'Open' if not locked else 'Closed' }}</span><span class="stat-label">Selections</span></div>
+</div>
+
+<div class="grid2">
+  <section class="card">
+    <h2>1 · Roster</h2>
+    <p class="muted">Excel (.xlsx) with columns for Name, Battalion, Badge, Rank, Hire Date and Rank Date. Name may be one column (“Last, First” or “First Last”) or separate First and Last columns. Uploading replaces the roster; submissions stay attached to badge numbers.</p>
+    <form method="post" action="{{ url_for('admin_roster') }}" enctype="multipart/form-data" class="row">
+      <input type="file" name="roster" accept=".xlsx,.xlsm" class="input">
+      <button class="btn btn-primary">Upload roster</button>
+    </form>
+    <p><a href="{{ url_for('admin_template') }}">Download a blank roster template</a></p>
+  </section>
+
+  <section class="card">
+    <h2>2 · Selection period</h2>
+    <p class="muted">The first and last days members may choose for leave. Every date entered is checked against this range.</p>
+    <form method="post" action="{{ url_for('admin_settings') }}" class="row period-form">
+      <input type="hidden" name="action" value="period">
+      <label class="label-inline" for="period_start">Start</label>
+      <input class="input date-input" id="period_start" name="period_start" type="text" inputmode="numeric" autocomplete="off" placeholder="mm/dd/yy" maxlength="10" value="{{ period[0].strftime('%m/%d/%y') }}" required>
+      <label class="label-inline" for="period_end">End</label>
+      <input class="input date-input" id="period_end" name="period_end" type="text" inputmode="numeric" autocomplete="off" placeholder="mm/dd/yy" maxlength="10" value="{{ period[1].strftime('%m/%d/%y') }}" required>
+      <button class="btn">Save</button>
+    </form>
+    <form method="post" action="{{ url_for('admin_settings') }}" class="row">
+      {% if locked %}
+        <input type="hidden" name="action" value="unlock">
+        <span>Members cannot change selections.</span>
+        <button class="btn">Reopen selections</button>
+      {% else %}
+        <input type="hidden" name="action" value="lock">
+        <span>Members can submit and change selections.</span>
+        <button class="btn">Close selections</button>
+      {% endif %}
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>3 · Sort and assign</h2>
+    <p class="muted">Seniority vacation is awarded by hire date (1st choice, then 2nd, and so on). Single PTO is then awarded to captains by rank date, engineers by rank date, then firefighters and paramedics by hire date. At most 5 members may be on leave each day. Running this closes selections; it can be run again and replaces earlier results.</p>
+    <form method="post" action="{{ url_for('admin_run') }}" onsubmit="return confirm('Run sort and assign now? Selections will be closed.')">
+      <button class="btn btn-primary btn-lg">Sort and assign</button>
+    </form>
+    {% if last_run %}
+    <p class="ran">Last run {{ last_run }}: <b>{{ counts.awards }}</b> leave days awarded · <b>{{ counts.review }}</b> SV for chief review · <b>{{ counts.denied }}</b> PTO denied</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>4 · Results</h2>
+    {% if last_run %}
+    <p><a class="btn btn-primary" href="{{ url_for('admin_calendar') }}">Download leave calendar (Excel)</a></p>
+    <p class="muted">Sheets: Leave Calendar (dates in column A, five leave columns), Chief Review – SV, PTO Denied, Awards by Member, SV Declined, No Submission.</p>
+    <form method="post" action="{{ url_for('admin_settings') }}" class="row">
+      {% if published %}
+        <input type="hidden" name="action" value="unpublish">
+        <span class="ok">Members can see their results.</span>
+        <button class="btn">Hide results</button>
+      {% else %}
+        <input type="hidden" name="action" value="publish">
+        <span>Results are hidden from members.</span>
+        <button class="btn btn-primary">Post results to members</button>
+      {% endif %}
+    </form>
+    {% else %}
+    <p class="muted">Available after sort and assign has run.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card" id="blocked">
+  <h2>Blocked slots <span class="pill">{{ blocks|length }} day{{ '' if blocks|length == 1 else 's' }}</span></h2>
+  <p class="muted">Take leave slots out of play on specific days, such as training or minimum-staffing days. Each day has {{ max_slots }} slots; blocking all {{ max_slots }} means no one can pick that day. Use “Through” to block a range of days at once. Blocking a day again replaces its earlier block.</p>
+  {% for cat, msg in get_flashed_messages(with_categories=true) if cat.startswith('blk-') %}<div class="alert alert-{{ cat[4:] }}">{{ msg }}</div>{% endfor %}
+  <form method="post" action="{{ url_for('admin_blocked') }}" class="row block-form">
+    <input type="hidden" name="action" value="add">
+    <label class="label-inline" for="blk-start">Date</label>
+    <input class="input date-input" type="text" id="blk-start" name="start" inputmode="numeric" autocomplete="off" placeholder="mm/dd/yy" maxlength="10" required>
+    <label class="label-inline" for="blk-end">Through <span class="muted small">(optional)</span></label>
+    <input class="input date-input" type="text" id="blk-end" name="end" inputmode="numeric" autocomplete="off" placeholder="mm/dd/yy" maxlength="10">
+    <label class="label-inline" for="blk-slots">Slots</label>
+    <select class="input" id="blk-slots" name="slots">
+      {% for n in range(1, max_slots + 1) %}<option value="{{ n }}" {{ 'selected' if n == max_slots }}>{{ 'All %d (no leave)'|format(n) if n == max_slots else n }}</option>{% endfor %}
+    </select>
+    <input class="input blk-note" name="note" maxlength="80" placeholder="Note (optional), e.g. Training">
+    <button class="btn btn-primary">Block</button>
+  </form>
+  {% if blocks %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Date</th><th>On duty</th><th>Blocked</th><th>Open</th><th>Note</th><th></th></tr></thead>
+    <tbody>
+    {% for b in blocks %}
+      <tr>
+        <td>{{ b.date[5:7] }}/{{ b.date[8:10] }}/{{ b.date[:4] }}{% if b.outside %} <span class="pill pill-err">outside period</span>{% endif %}</td>
+        <td>{{ b.battalion }}-Battalion</td>
+        <td>{% if b.slots >= max_slots %}<span class="pill pill-err">All {{ max_slots }}</span>{% else %}{{ b.slots }}{% endif %}</td>
+        <td>{{ max_slots - b.slots }}</td>
+        <td>{{ b.note }}</td>
+        <td><form method="post" action="{{ url_for('admin_blocked') }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="date" value="{{ b.date }}"><button class="btn-link">Remove</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No slots are blocked.</p>
+  {% endif %}
+</section>
+
+<section class="card" id="declined">
+  <h2>Declined SV <span class="pill {{ 'pill-err' if declined else '' }}">{{ declined|length }}</span></h2>
+  {% if declined %}
+  <p class="muted">These members chose not to take seniority vacation. They are left out of the SV round and are not sent to chief review; any single PTO they asked for is still processed.</p>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Badge</th><th>Batt.</th><th>Rank</th><th>Hire date</th><th>Declined on</th></tr></thead>
+    <tbody>
+    {% for m in declined %}
+      <tr><td>{{ m.last }}, {{ m.first }}</td><td>{{ m.badge }}</td><td>{{ m.battalion }}</td><td>{{ m.rank }}</td>
+        <td>{{ m.hire_date[5:7] }}/{{ m.hire_date[8:10] }}/{{ m.hire_date[:4] }}</td>
+        <td>{{ m.submitted_at[5:7] }}/{{ m.submitted_at[8:10] }}/{{ m.submitted_at[:4] }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No one has declined seniority vacation.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Roster and submissions <span class="muted small">(in seniority order)</span></h2>
+  <p class="muted">Members with fewer than {{ junior_years }} years of service on {{ period_start_short }} rank {{ junior_choices }} SV choices; everyone else ranks {{ senior_choices }}. Anyone may stop early and decline their remaining options.</p>
+  {% if orphans %}<div class="alert alert-error">{{ orphans|length }} submission(s) belong to badges no longer on the roster and will be ignored: {{ orphans|join(', ') }}</div>{% endif %}
+  {% if members %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>#</th><th>Name</th><th>Badge</th><th>Batt.</th><th>Rank</th><th>PTO group</th><th>Hire date</th><th>Rank date</th><th>Submitted</th><th>SV</th><th>PTO days</th></tr></thead>
+    <tbody>
+    {% for m in members %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ m.last }}, {{ m.first }}</td>
+        <td>{{ m.badge }}</td>
+        <td>{{ m.battalion }}</td>
+        <td>{{ m.rank }}</td>
+        <td>{{ group_names[rank_group(m.rank)] }}</td>
+        <td>{{ m.hire_date[5:7] }}/{{ m.hire_date[8:10] }}/{{ m.hire_date[:4] }}</td>
+        <td>{{ m.rank_date[5:7] }}/{{ m.rank_date[8:10] }}/{{ m.rank_date[:4] }}</td>
+        <td>{% if m.submitted_at %}<span class="pill pill-ok">{{ m.submitted_at[:10] }}</span>{% else %}<span class="pill">—</span>{% endif %}</td>
+        <td>{% if m.sv_declined %}<span class="pill pill-err">Declined</span>{% elif m.submitted_at %}{{ m.sv_count }} of {{ m.n_choices }}{% else %}<span class="muted">{{ m.n_choices }} to rank</span>{% endif %}</td>
+        <td>{{ m.pto_count if m.submitted_at else '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No roster loaded yet.</p>
+  {% endif %}
+</section>
+
+<section class="card danger">
+  <h2>Start over</h2>
+  <form method="post" action="{{ url_for('admin_settings') }}" class="row">
+    <input type="hidden" name="action" value="clear">
+    <span>Delete every member's selections and all results. Type <b>CLEAR</b> to confirm.</span>
+    <input class="input input-sm" name="confirm" autocomplete="off">
+    <button class="btn btn-danger">Delete selections</button>
+  </form>
+</section>
+{% endblock %}
