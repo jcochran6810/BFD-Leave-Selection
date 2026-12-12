@@ -578,10 +578,11 @@
   async function showResults(badge) {
     const r = await Store.results(badge), flow = $("#flow");
     if (!r || !r.published) { flow.innerHTML = alertBox("error", "Results are not available."); return; }
-    const sv = r.awards.filter((a) => a.source === "SV"), pto = r.awards.filter((a) => a.source === "PTO");
+    const sv = r.awards.filter((a) => a.code === "SV"), pto = r.awards.filter((a) => a.code !== "SV");
+    const svChoice = (sv.find((a) => a.choice) || {}).choice;
     const svHtml = !r.submitted ? "<p>No selections were submitted for this badge.</p>"
       : r.svDeclined ? `<p><span class="pill pill-err">Declined</span> You declined seniority vacation.</p>`
-      : sv.length ? `${alertBox("ok", `Awarded your ${ORD[sv[0].choice - 1]} choice.`)}
+      : sv.length ? `${alertBox("ok", svChoice ? `Awarded your ${ORD[svChoice - 1]} choice.` : "Seniority vacation awarded.")}
           <ul class="list">${sv.map((a) => `<li><span>${fmt(a.date)}</span><span class="pill pill-code">SV</span></li>`).join("")}</ul>`
       : alertBox("error", "None of your SV choices could be awarded. Your request has been referred to the Chief for review.");
     flow.innerHTML = profileCard(r.member) + `
