@@ -14,6 +14,14 @@ const BOOT = '<script type="application/json" id="si-boot">{}</script>';
 let page: Promise<string> | null = null;
 const html = () => (page ??= readFile(path.join(process.cwd(), "public", "index.html"), "utf8"));
 
+// Vercel Web Analytics for the original page (the React pages get it from the layout):
+// page views only, no cookies, nothing about who is signed in. Served from this site's
+// own address, so the page still loads nothing from another site. Only on Vercel.
+const ANALYTICS =
+  '<script>window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)};</script>' +
+  '<script defer src="/_vercel/insights/script.js"></script>';
+const withAnalytics = (h: string) => (process.env.VERCEL === "1" ? h.replace("</body>", `${ANALYTICS}</body>`) : h);
+
 /** JSON that is safe inside a <script> element. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
 
@@ -31,7 +39,9 @@ export async function GET(request: NextRequest) {
     return go("/no-access?reason=unavailable");
   }
   const boot = { me, stationInsight: stationInsightUrl() };
-  const body = (await html()).replace(BOOT, `<script type="application/json" id="si-boot">${scriptJson(boot)}</script>`);
+  const body = withAnalytics(
+    (await html()).replace(BOOT, `<script type="application/json" id="si-boot">${scriptJson(boot)}</script>`),
+  );
   return new NextResponse(body, {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store, private" },
   });

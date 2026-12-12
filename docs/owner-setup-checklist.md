@@ -27,13 +27,19 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       hire date; captains/engineers a staffing rank date (else hire date is used). The admin page
       lists anyone left off, with links to fix them in Station Insight.
 
-## Vercel (Claude does this once `main` is the default branch)
-- [ ] New project from this repository, production branch `main`. Held until `main` is the
-      default branch: Vercel takes its production branch from the repository's default, which is
-      still the Claude working branch.
-- [ ] Environment: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`,
-      `NEXT_PUBLIC_STATION_INSIGHT_URL` — nothing else (no service-role key).
-- [ ] Domain `bfdleave.stationinsight.com` (one DNS record, as Vercel shows).
+## Vercel
+- [x] Project `bfd-leave-selection`, production branch `main` (owner, 2026-12-12). First deploy
+      works (sign-in page and security headers checked).
+- [x] Settings › Environment Variables (all environments), then a production build of `main`
+      (2026-12-12; the build's security header now names the Supabase address):
+      `NEXT_PUBLIC_SUPABASE_URL` = `https://uzlpegazgxolkejtsvwb.supabase.co`,
+      `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` = the project's publishable key (`sb_publishable_…`),
+      `NEXT_PUBLIC_STATION_INSIGHT_URL` = `https://www.stationinsight.com`. Nothing else: no
+      service-role key. (The first deploy was built without the Supabase address.)
+- [x] Settings › Domains › `bfdleave.stationinsight.com`, verified and serving production
+      (2026-12-12).
+- [ ] Analytics tab › Enable Web Analytics. The site already sends page views once that is on
+      (no cookies; nothing about who is signed in).
 
 ## GitHub
 - [x] `main` is the default branch (2026-12-12).
