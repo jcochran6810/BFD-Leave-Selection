@@ -30,13 +30,14 @@ Ticked items are done. Each open item needs your approval or a click only you ca
 ## Vercel
 - [x] Project `bfd-leave-selection`, production branch `main` (owner, 2026-12-12). First deploy
       works (sign-in page and security headers checked).
-- [ ] Settings › Environment Variables (all environments), then Deployments › Redeploy:
+- [x] Settings › Environment Variables (all environments), then a production build of `main`
+      (2026-12-12; the build's security header now names the Supabase address):
       `NEXT_PUBLIC_SUPABASE_URL` = `https://uzlpegazgxolkejtsvwb.supabase.co`,
       `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` = the project's publishable key (`sb_publishable_…`),
       `NEXT_PUBLIC_STATION_INSIGHT_URL` = `https://www.stationinsight.com`. Nothing else: no
       service-role key. (The first deploy was built without the Supabase address.)
-- [ ] Settings › Domains › Add `bfdleave.stationinsight.com` (stationinsight.com is already on
-      Vercel, so it should verify by itself, as maptests.stationinsight.com did).
+- [x] Settings › Domains › `bfdleave.stationinsight.com`, verified and serving production
+      (2026-12-12).
 - [ ] Analytics tab › Enable Web Analytics. The site already sends page views once that is on
       (no cookies; nothing about who is signed in).
 
