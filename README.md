@@ -1,7 +1,7 @@
 # Station Insight · Leave Selection (Baytown Fire Department)
 
 Baytown Fire Department's annual leave selection, as a Station Insight module at
-`leave.stationinsight.com`. **Baytown only**: no other department can see or open it.
+`bfdleave.stationinsight.com`. **Baytown only**: no other department can see or open it.
 
 - **The site is the original, used as is.** `public/` is
   [texasfirehat/bfd-leave-selection](https://texasfirehat.github.io/bfd-leave-selection/) (`docs/`,

@@ -26,7 +26,7 @@ Nothing here has been done to anything live. Each item needs your approval.
 - [ ] New project from this repository, production branch `main`.
 - [ ] Environment: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`,
       `NEXT_PUBLIC_STATION_INSIGHT_URL` — nothing else (no service-role key).
-- [ ] Domain `leave.stationinsight.com` (one DNS record, as Vercel shows).
+- [ ] Domain `bfdleave.stationinsight.com` (one DNS record, as Vercel shows).
 
 ## GitHub
 - [ ] Protect `main` (pull request + `CI / checks` required), as for Map Testing.
