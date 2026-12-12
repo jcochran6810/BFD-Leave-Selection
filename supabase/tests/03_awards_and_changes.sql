@@ -617,6 +617,35 @@ select lst.ok(leave_selection.add_award(:bay, lst.ff(9), lst.t('A', 13), 'SV', '
 select lst.as_user(9);
 select lst.ok(leave_selection.my_leave(:bay) #> '{outcomes,svReview}' = '[]' and leave_selection.results(:bay, '2008') -> 'svReview' = 'null',
               'after: the SV review is no longer shown to 2008');
+-- The same with a special instance OVER the 5 allowed slots (owner D): 2001 was denied W
+-- (B tour 22, full) in the reassignment round; a chief approves a special instance on W for
+-- 2001 (approved shift change). W stays full; 2001 sees W only as awarded leave, never
+-- labelled over the cap; administrators still see the round's denial and the label.
+select lst.as_user(2);
+select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) #> '{outcomes,denied}') x where x ->> 'date' = lst.t('B', 22))
+              and exists (select 1 from jsonb_array_elements(leave_selection.results(:bay, '2001') -> 'denied') x where x ->> 'date' = lst.t('B', 22)),
+              'before: 2001 sees W denied (day full)');
+select lst.as_user(1);
+select lst.ok((leave_selection.add_award(:bay, lst.ff(2), lst.t('B', 22), 'V', 'Special instance', true) ->> 'overCap')::boolean
+              and lst.used(:bay, lst.t('B', 22)) = 4, 'a chief gives 2001 W over the 5 allowed slots (it uses none of them)');
+select lst.as_user(2);
+select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) -> 'awards') x where x ->> 'date' = lst.t('B', 22))
+              and exists (select 1 from jsonb_array_elements(leave_selection.results(:bay, '2001') -> 'awards') x where x ->> 'date' = lst.t('B', 22))
+              and not exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) #> '{outcomes,denied}') x where x ->> 'date' = lst.t('B', 22))
+              and not exists (select 1 from jsonb_array_elements(leave_selection.results(:bay, '2001') -> 'denied') x where x ->> 'date' = lst.t('B', 22)),
+              'after: W is only awarded leave for 2001, never also "not awarded"');
+select lst.ok(not exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) -> 'awards') x where x ?| array['overCap', 'over_cap'])
+              and not exists (select 1 from jsonb_array_elements(leave_selection.results(:bay, '2001') -> 'awards') x where x ?| array['overCap', 'over_cap'])
+              and position('over' in lower(leave_selection.my_leave(:bay)::text)) = 0
+              and position('over' in lower(leave_selection.results(:bay, '2001')::text)) = 0
+              and position('special instance' in lower(leave_selection.my_leave(:bay)::text)) = 0,
+              'and 2001 never sees it labelled over the cap');
+select lst.as_user(1);
+select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'rounds') r, jsonb_array_elements(r -> 'ptoDenied') x
+                       where x ->> 'badge' = '2001' and x ->> 'date' = lst.t('B', 22))
+              and exists (select 1 from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'awards') x
+                           where x ->> 'badge' = '2001' and x ->> 'date' = lst.t('B', 22) and (x ->> 'overCap')::boolean and x ->> 'status' = 'awarded'),
+              'administrators still see the round''s denial, and the special instance labelled over the cap');
 
 -- ---------------------------------------------------------------- 14b. V5: a second shift change for the same member, in order
 -- 2001 (A to B, effective A tour 10) moves again, B to C. The battalion of each day reads the
@@ -630,7 +659,12 @@ select lst.ok(lst.err(format($q$select leave_selection.approve_release(lst.bay()
               = format('The effective date must be after this member''s last approved shift change (%s).', lst.fmt(lst.t('A', 10))), 'a second change cannot take effect before the first');
 select lst.ok(lst.err(format($q$select leave_selection.approve_release(lst.bay(), '%s', '%s', '')$q$, lst.ff(2), lst.t('A', 10)))
               = format('The effective date must be after this member''s last approved shift change (%s).', lst.fmt(lst.t('A', 10))), 'nor on the same day');
-select lst.ok((leave_selection.approve_release(:bay, lst.ff(2), lst.t('B', 20), 'Moved to C shift') ->> 'released')::int = 1, 'B to C from B tour 20: the B day after it (B tour 21) is released');
+select lst.ok((leave_selection.approve_release(:bay, lst.ff(2), lst.t('B', 20), 'Moved to C shift') ->> 'released')::int = 2,
+              'B to C from B tour 20: the B days after it (B tour 21, and the special instance on W) are released');
+select lst.ok(lst.used(:bay, lst.t('B', 22)) = 4
+              and (select (x ->> 'openSlots')::int from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'released') x
+                    where x ->> 'badge' = '2001' and x ->> 'date' = lst.t('B', 22)) = 0,
+              'the special instance used no slot, so its release opens none: W stays full');
 select lst.as_owner();
 select lst.ok(leave_selection_private.battalion_on(:bay, lst.ff(2), lst.tour('A', 4)) = 'A'
               and leave_selection_private.battalion_on(:bay, lst.ff(2), lst.tour('B', 18)) = 'B'
@@ -657,6 +691,30 @@ select lst.ok((leave_selection.request_open_day(:bay, lst.t('A', 4), 'V') ->> 'o
 select lst.as_user(10);
 select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) -> 'history') x where x ->> 'date' = lst.t('A', 4) and x ->> 'status' = 'removed'),
               'the member sees the removed award in their history');
+-- A day removed and then given back (entered in error as V, then added again as H) is the
+-- member's again: My leave lists it as awarded leave only, never also under "No longer
+-- yours"; administrators still see the removed award with its reason.
+select lst.as_user(1);
+select lst.ok(leave_selection.add_award(:bay, lst.ff(10), lst.t('A', 25), 'V', '', false) ->> 'date' = lst.t('A', 25), 'A tour 25 given to 2009 by hand');
+select x ->> 'id' as a25award from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'awards') x
+ where x ->> 'badge' = '2009' and x ->> 'date' = lst.t('A', 25) and x ->> 'status' = 'awarded' \gset
+select lst.ok(leave_selection.remove_award(:bay, :a25award, 'Wrong code: entered in error') ->> 'status' = 'removed', 'removed: the wrong code');
+select lst.as_user(10);
+select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) -> 'history') x where x ->> 'date' = lst.t('A', 25) and x ->> 'status' = 'removed'),
+              'until it is given back, 2009 sees it under "No longer yours"');
+select lst.as_user(1);
+select lst.ok(leave_selection.add_award(:bay, lst.ff(10), lst.t('A', 25), 'H', 'Holiday, not vacation', false) ->> 'code' = 'H', 'the same day given back as H');
+select lst.as_user(10);
+select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) -> 'awards') x where x ->> 'date' = lst.t('A', 25) and x ->> 'code' = 'H')
+              and not exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) -> 'history') x where x ->> 'date' = lst.t('A', 25))
+              and exists (select 1 from jsonb_array_elements(leave_selection.my_leave(:bay) -> 'history') x where x ->> 'date' = lst.t('A', 4)),
+              'given back: only awarded leave, not also "No longer yours" (a day not given back is still listed)');
+select lst.as_user(1);
+select lst.ok((select count(*) from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'awards') x where x ->> 'badge' = '2009' and x ->> 'date' = lst.t('A', 25)) = 2
+              and exists (select 1 from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'awards') x
+                           where x ->> 'badge' = '2009' and x ->> 'date' = lst.t('A', 25) and x ->> 'status' = 'removed'
+                             and x ->> 'statusReason' = 'Wrong code: entered in error'),
+              'administrators still see the removed award and its reason');
 
 -- ---------------------------------------------------------------- 16. tenant isolation between departments
 select lst.as_user(20);
@@ -785,7 +843,7 @@ select lst.ok((select count(*) from leave_selection.audit_logs where action = 'a
               = (select count(*) from leave_selection.awards where source = 'manual')
               and (select count(*) from leave_selection.audit_logs where action = 'open_day_awarded')
               = (select count(*) from leave_selection.awards where source = 'open_day')
-              and (select count(*) from leave_selection.audit_logs where action = 'award_removed') = 1
+              and (select count(*) from leave_selection.audit_logs where action = 'award_removed') = 2
               and (select count(*) from leave_selection.audit_logs where action = 'open_slot_round_saved') = 2
               and (select count(*) from leave_selection.audit_logs where action = 'shift_change_release_approved') = 4, 'one audit row per award, removal, round and release');
 select lst.ok(lst.err('update leave_selection.shift_changes set note = ''x''') like 'The Leave Selection history cannot be changed%'

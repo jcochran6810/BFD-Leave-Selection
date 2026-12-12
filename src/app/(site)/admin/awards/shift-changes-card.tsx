@@ -7,11 +7,13 @@
 //
 // What an action did is said once, for the whole card, in one live region outside the list:
 // an approved or kept change leaves the list when the page reads its data again, and a
-// message inside its row would go with it.
+// message inside its row would go with it. A refusal there starts with the member's name
+// (the database says "this member"), so it is clear which row it is about.
 import { useState } from "react";
 import { leave } from "@/lib/leave-client";
 import { fmt, fmtShort, when } from "@/lib/dates";
 import type { AdminState } from "@/lib/v2-types";
+import { forMember } from "@/lib/v2-labels";
 import { Message, plural, useAction, useConfirm, type Msg } from "../../ui";
 
 type Change = AdminState["shiftChanges"][number];
@@ -45,10 +47,10 @@ function ChangeRow({ c, today, canWrite, action, say }: { c: Change; today: stri
       ok: "Approve the release",
     });
     if (!yes) return;
-    await run(async () => {
+    await run(() => forMember(c.name, async () => {
       const r = await leave<{ released: number; effectiveDate: string }>({ action: "approveRelease", firefighterId: c.firefighterId, effective, note: note.trim() });
       return `Release approved for ${c.name}: ${plural(r.released, "day")} released from ${fmt(r.effectiveDate)}.`;
-    });
+    }));
   }
 
   async function keep() {
@@ -58,10 +60,10 @@ function ChangeRow({ c, today, canWrite, action, say }: { c: Change; today: stri
       ok: "Keep the awards", danger: false,
     });
     if (!yes) return;
-    await run(async () => {
+    await run(() => forMember(c.name, async () => {
       const r = await leave<{ kept: number }>({ action: "dismissShiftChange", firefighterId: c.firefighterId, note: note.trim() });
       return `${c.name} keeps ${plural(r.kept, "awarded day")}.`;
-    });
+    }));
   }
 
   return (

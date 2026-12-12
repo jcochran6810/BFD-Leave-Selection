@@ -1678,11 +1678,17 @@ begin
                                               from leave_selection.awards a
                                              where a.department_id = p_department and a.period_start = st.period_start and a.period_end = st.period_end
                                                and a.firefighter_id = v_ff and a.status = 'awarded'), '[]') else '[]'::jsonb end,
+    -- released or removed awards ("No longer yours"), less any day the member holds again (an
+    -- award added back by hand, an open day, a later round): that day is only awarded leave
     'history', case when v_show then coalesce((select jsonb_agg(jsonb_build_object('date', to_char(a.day, 'YYYY-MM-DD'), 'code', a.code,
                                                 'status', a.status, 'at', leave_selection_private.iso_ts(a.status_at)) order by a.day)
                                               from leave_selection.awards a
                                              where a.department_id = p_department and a.period_start = st.period_start and a.period_end = st.period_end
-                                               and a.firefighter_id = v_ff and a.status <> 'awarded'), '[]') else '[]'::jsonb end,
+                                               and a.firefighter_id = v_ff and a.status <> 'awarded'
+                                               and not exists (select 1 from leave_selection.awards b
+                                                                where b.department_id = a.department_id and b.period_start = a.period_start
+                                                                  and b.period_end = a.period_end and b.firefighter_id = a.firefighter_id
+                                                                  and b.day = a.day and b.status = 'awarded')), '[]') else '[]'::jsonb end,
     -- duty days after today with an open slot (released slots included), where the member has no leave
     'openDays', case when v_show then coalesce((select jsonb_agg(jsonb_build_object('date', to_char(d.d, 'YYYY-MM-DD'), 'open', d.open) order by d.d)
                      from (select g::date as d,

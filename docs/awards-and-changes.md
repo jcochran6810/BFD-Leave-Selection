@@ -98,7 +98,9 @@ still open. Five a day and blocked days still apply. Members cannot remove an aw
   today, the member's duty day, inside the period, not blocked, a slot open, not a day they already
   have.
 - **Remove**: any awarded day, with a **required reason**. The slot opens again; the award stays
-  in the history as removed. Both are written to the audit log.
+  in the history as removed. Both are written to the audit log. If the same day is given to the
+  member again later, their My leave shows it only as awarded leave, not also under "No longer
+  yours" (administrators still see the removed award and its reason).
 
 ## 8. Special instances "Over the 5 allowed slots"
 - Only for a member whose shift-change release was approved this period, to accommodate a special

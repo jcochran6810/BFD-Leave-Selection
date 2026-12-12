@@ -14,3 +14,17 @@ export function how(origin: Origin, code: string, choice: number | null): string
   return code === "SV" && choice ? `${base} · SV ${ORD[choice - 1] ?? choice} choice` : base;
 }
 export const STATUS: Record<string, string> = { awarded: "Awarded", released: "Released (shift change)", removed: "Removed" };
+
+/**
+ * Runs one row's action for a card that says its outcomes once, above its list: a refusal is
+ * prefixed with the member's name, so it is clear which row it is about (the database says
+ * "this member"). An empty refusal gets the usual "try again" sentence.
+ */
+export async function forMember<T>(name: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    const text = (e as Error)?.message?.trim() || "Something went wrong. Please try again.";
+    throw new Error(`${name}: ${text}`);
+  }
+}
