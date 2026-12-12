@@ -115,6 +115,10 @@ select lst.ok(leave_selection.me(:bay) ->> 'admin_basis' = 'Battalion Chief', 't
 select lst.ok(exists (select 1 from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'admins') x
                        where x ->> 'basis' = 'Station Insight module manager for Leave Selection' and x ->> 'name' = 'First17 Last17')
               and jsonb_array_length(leave_selection.admin_state(:bay) -> 'admins') = 2, 'admins list: the Battalion Chief and the module manager');
+select lst.ok((select count(*) from jsonb_object_keys(leave_selection.admin_state(:bay) -> 'memberIds'))
+                = (select count(*) from jsonb_object_keys(leave_selection.admin_state(:bay) -> 'members'))
+              and leave_selection.admin_state(:bay) #>> '{memberIds,2001}' = lst.ff(2)::text
+              and not (leave_selection.admin_state(:bay) -> 'memberIds' ? '9001'), 'admin page: each leave-roster badge with its roster id, this department only');
 
 -- ---------------------------------------------------------------- 2. V2: the deadline
 select lst.as_user(1);

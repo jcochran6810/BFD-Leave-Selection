@@ -1,0 +1,60 @@
+/* Additions for the Awards & changes and My leave pages only. The original look is
+   public/style.css (unchanged); these are the few things it has no class for. */
+.skip-link { position: absolute; left: -9999px; top: 0; background: #fff; color: var(--brand-blue); padding: 8px 14px; z-index: 200; font-weight: 700; }
+.skip-link:focus { left: 8px; top: 8px; }
+.topbar nav { flex-wrap: wrap; align-items: center; }
+.topbar nav a[aria-current="page"] { background: rgba(255,255,255,.14); color: #fff; box-shadow: inset 0 -3px 0 var(--brand-yellow); }
+.nav-form { display: inline; margin: 0; }
+.nav-signout { font: inherit; font-weight: 600; background: none; border: 0; color: #e6e6e6; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+.nav-signout:hover { background: rgba(255,255,255,.08); }
+.si-who { opacity: .85; font-size: .9em; align-self: center; color: #e6e6e6; padding: 0 8px; }
+:focus-visible { outline: 3px solid var(--brand-blue); outline-offset: 2px; }
+.topbar :focus-visible { outline-color: var(--brand-yellow); }
+
+dialog.modal { border: 0; border-top: 6px solid var(--brand-red); }
+dialog.modal::backdrop { background: rgba(0,0,0,.5); }
+dialog.modal textarea { width: 100%; min-height: 80px; }
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field > span, .field > label { font-weight: 700; }
+.field .hint { font-weight: 400; font-size: 14px; color: var(--muted); }
+.form-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin: 10px 0; }
+.input[type="date"] { min-width: 160px; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-weight: 600; margin: 8px 0; }
+.check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--brand-red); }
+.pill-over { background: #fde9d9; color: #8a3b00; }
+.pill-warn { background: #fdf3cf; color: #5c4a00; }
+.table td.wrap-cell { white-space: normal; min-width: 180px; }
+.table td.over { background: #fde9d9 !important; font-weight: 700; white-space: normal; }
+.table td.blocked-cell { background: #7f7f7f !important; color: #fff; font-weight: 700; }
+.table tbody th { background: transparent; color: var(--ink); font-weight: 600; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.table tbody tr:nth-child(even) th { background: #f8f9fb; }
+.table tr.b-day td, .table tr.b-day th { background: #f2f2f2; }
+ul.plain { list-style: none; padding: 0; margin: 0; }
+.field.grow { flex: 1 1 260px; }
+.field.grow .input { width: 100%; }
+.btn-sm { font-size: 14px; padding: 5px 10px; white-space: normal; text-align: left; }
+.stat-num.warn { color: var(--brand-red); }
+.member-block { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 10px 0; }
+.member-block h3 { margin-top: 0; }
+.sv-choice { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.sv-choice legend { font-weight: 700; padding: 0 4px; }
+.month h3 { margin: 16px 0 6px; }
+.stats.three { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 700px) { .stats.three { grid-template-columns: 1fr 1fr; } }
+.print-only { display: none; }
+@media print {
+  @page { size: landscape; margin: 0.4in; }
+  body.printing-calendar > *:not(#main) { display: none !important; }
+  body.printing-calendar #main > *:not(#calendar) { display: none !important; }
+  body.printing-calendar #calendar > *:not(.calendar-print) { display: none !important; }
+  body.printing-calendar .print-only { display: block; }
+  body.printing-calendar .card { border: 0; box-shadow: none; padding: 0; margin: 0; }
+  body.printing-calendar .table { font: 9pt Calibri, Arial, sans-serif; }
+  body.printing-calendar .table th, body.printing-calendar .table td { border: 1px solid #999; padding: 2px 4px; white-space: normal; }
+  body.printing-calendar .table thead { display: table-header-group; }
+  body.printing-calendar .table tr { break-inside: avoid; }
+  body.printing-calendar .table td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.printing-calendar .table-wrap { overflow: visible; }
+}
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

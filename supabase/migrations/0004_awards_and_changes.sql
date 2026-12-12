@@ -946,7 +946,11 @@ begin
                                  order by r.last_name, r.first_name)
                           from leave_selection_private.roster(p_department) r
                          where cardinality(r.problems) = 0
-                           and not exists (select 1 from leave_selection.submissions s where s.department_id = p_department and s.firefighter_id = r.firefighter_id)), '[]'));
+                           and not exists (select 1 from leave_selection.submissions s where s.department_id = p_department and s.firefighter_id = r.firefighter_id)), '[]'),
+    -- Each leave-roster badge's Station Insight roster id ("members" is keyed by badge, as the
+    -- original page reads it); the Awards & changes page names the member to add_award with it.
+    'memberIds', coalesce((select jsonb_object_agg(r.badge, r.firefighter_id)
+                             from leave_selection_private.roster(p_department) r where cardinality(r.problems) = 0), '{}'));
 end;
 $$;
 

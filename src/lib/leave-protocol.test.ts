@@ -1,18 +1,32 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { refusal, request, toRpc, type LeaveRequest } from "@/lib/leave-protocol";
 
 const root = new URL("../../", import.meta.url);
-const store = readFileSync(new URL("public/js/store-stationinsight.js", root), "utf8");
-const sql = readFileSync(new URL("supabase/migrations/0001_foundation.sql", root), "utf8");
+const read = (p: string) => readFileSync(new URL(p, root), "utf8");
+const store = read("public/js/store-stationinsight.js");
+const migrations = readdirSync(new URL("supabase/migrations/", root)).filter((f) => f.endsWith(".sql")).sort();
 const DEPT = "11111111-1111-4111-8111-111111111111";
+const FF = "e0000000-0000-0000-0000-000000000013";
 
-/** Parameter names of each public database function, read from the migration. */
+/** Parameter names of each public database function, read from the migrations (the latest definition counts). */
 const dbParams = new Map<string, string[]>();
-for (const m of sql.matchAll(/create (?:or replace )?function leave_selection\.(\w+)\(([^)]*)\)/g)) {
-  dbParams.set(m[1]!, m[2]!.split(",").map((p) => p.trim().split(/\s+/)[0]!).filter(Boolean));
+let granted = new Set<string>();
+for (const f of migrations) {
+  const sql = read(`supabase/migrations/${f}`);
+  for (const m of sql.matchAll(/create (?:or replace )?function leave_selection\.(\w+)\(([^)]*)\)/g)) {
+    dbParams.set(m[1]!, m[2]!.split(",").map((p) => p.trim().split(/\s+/)[0]!).filter(Boolean));
+  }
+  // each migration that grants re-grants the whole reviewed list: the latest one is what signed-in people may call
+  const at = sql.indexOf("grant execute on function");
+  if (at >= 0) granted = new Set([...sql.slice(at).split("to authenticated")[0]!.matchAll(/leave_selection\.(\w+)\(/g)].map((m) => m[1]!));
 }
-const granted = new Set([...sql.slice(sql.indexOf("grant execute on function")).split("to authenticated")[0]!.matchAll(/leave_selection\.(\w+)\(/g)].map((m) => m[1]!));
+const walk = (dir: string): string[] =>
+  readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
+/** Actions the new pages (src/app) send through src/lib/leave-client.ts: leave({ action: "…" }). */
+const pageActions = new Set(walk(new URL("src/app/", root).pathname).filter((f) => /\.tsx?$/.test(f))
+  .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/\bleave(?:<[^>]*>)?\(\{\s*action:\s*"(\w+)"/g)].map((m) => m[1]!)));
 
 const samples: LeaveRequest[] = [
   { action: "info" },
@@ -28,6 +42,18 @@ const samples: LeaveRequest[] = [
   { action: "saveResults", results: { awards: [], svReview: [], ptoDenied: [] } },
   { action: "clearSelections" },
 ];
+// Leave Selection v2 (0004): the Awards & changes and My leave pages.
+const pageSamples: LeaveRequest[] = [
+  { action: "setDeadline", deadline: "2027-01-15", reminderDays: 7 },
+  { action: "setDeadline", deadline: "", reminderDays: 7 },
+  { action: "saveRound", kind: "late", requests: ["4401"], awards: [], review: [], denied: [] },
+  { action: "approveRelease", firefighterId: FF, effective: "2027-02-01", note: "" },
+  { action: "dismissShiftChange", firefighterId: FF, note: "Temporary move" },
+  { action: "addAward", firefighterId: FF, date: "2027-02-03", code: "V", note: "", overCap: false },
+  { action: "removeAward", awardId: 42, reason: "Entered by mistake" },
+  { action: "submitReselection", badge: "4401", sv: [], pto: [{ date: "2027-02-05", code: "H" }], svDeclined: true, svFewer: false },
+  { action: "requestOpenDay", date: "2027-02-05", code: "V" },
+];
 
 describe("the site's requests", () => {
   it("every request the page's store makes is one the server accepts", () => {
@@ -36,8 +62,17 @@ describe("the site's requests", () => {
     expect([...used].sort()).toEqual([...accepted].sort());
   });
 
+  it("the new pages use exactly the v2 requests, and every request the server accepts is used by a page", () => {
+    expect([...pageActions].filter((a) => !samples.some((s) => s.action === a)).sort())
+      .toEqual([...new Set(pageSamples.map((s) => s.action))].sort());
+    for (const opt of request.options) {
+      const a = opt.shape.action.value;
+      expect(pageActions.has(a) || samples.some((s) => s.action === a), `${a} is used`).toBe(true);
+    }
+  });
+
   it("each maps to a granted database function with exactly its parameters", () => {
-    for (const s of samples) {
+    for (const s of [...samples, ...pageSamples]) {
       expect(request.safeParse(s).success, s.action).toBe(true);
       const { fn, args } = toRpc(s, DEPT);
       expect(granted.has(fn), `${fn} granted`).toBe(true);
@@ -53,6 +88,35 @@ describe("the site's requests", () => {
     expect(request.safeParse({ action: "setPeriod", start: "01/01/2027", end: "2027-12-31" }).success).toBe(false);
     expect(request.safeParse({ action: "blockDays", dates: ["2027-03-01"], slots: 6, note: "" }).success).toBe(false);
     expect(request.safeParse({ action: "blockDays", dates: [], slots: 1, note: "" }).success).toBe(false);
+    // v2
+    expect(request.safeParse({ action: "setDeadline", deadline: "01/15/2027", reminderDays: 7 }).success).toBe(false);
+    expect(request.safeParse({ action: "setDeadline", deadline: "2027-01-15", reminderDays: 61 }).success).toBe(false);
+    expect(request.safeParse({ action: "saveRound", kind: "draw", requests: ["1"], awards: [], review: [], denied: [] }).success).toBe(false);
+    expect(request.safeParse({ action: "saveRound", kind: "late", requests: [], awards: [], review: [], denied: [] }).success).toBe(false);
+    expect(request.safeParse({ action: "addAward", firefighterId: "4401", date: "2027-02-03", code: "V", note: "", overCap: false }).success).toBe(false);
+    expect(request.safeParse({ action: "addAward", firefighterId: FF, date: "2027-02-03", code: "P", note: "", overCap: false }).success).toBe(false);
+    expect(request.safeParse({ action: "removeAward", awardId: 42, reason: "   " }).success).toBe(false);
+    expect(request.safeParse({ action: "removeAward", awardId: -1, reason: "x" }).success).toBe(false);
+    expect(request.safeParse({ action: "requestOpenDay", date: "2027-02-05", code: "SV" }).success).toBe(false);
+    expect(request.safeParse({ action: "myLeave" }).success).toBe(false); // read by the My leave page on the server
+  });
+
+  it("the deadline notice's database functions are never reachable through /api/leave (only Station Insight calls them)", () => {
+    expect(granted.has("deadline_notice_recipients") && granted.has("record_deadline_notice")).toBe(true);
+    const fns = new Set(request.options.flatMap((o) => {
+      const s = [...samples, ...pageSamples].find((x) => x.action === o.shape.action.value);
+      return s ? [toRpc(s, DEPT).fn] : [];
+    }));
+    expect(fns.has("deadline_notice_recipients")).toBe(false);
+    expect(fns.has("record_deadline_notice")).toBe(false);
+    expect(request.safeParse({ action: "deadlineNoticeRecipients" }).success).toBe(false);
+  });
+
+  it("every granted function a person calls from a page is reachable, and nothing else", () => {
+    const reachable = new Set([...samples, ...pageSamples].map((s) => toRpc(s, DEPT).fn));
+    // me and my_leave are read by the pages on the server (src/lib/page-gate.ts, my-leave/page.tsx), with the same gate
+    const outside = ["second_factor_needed", "my_departments", "me", "my_leave", "deadline_notice_recipients", "record_deadline_notice"];
+    expect([...granted].filter((f) => !outside.includes(f)).sort()).toEqual([...reachable].sort());
   });
 
   it("the department is always the server's, never the page's", () => {

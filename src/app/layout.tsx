@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/next";
-import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Leave Selection · Station Insight",
@@ -10,6 +9,8 @@ export const metadata: Metadata = {
   icons: { icon: "/logo.png" },
 };
 
+// Styles: the sign-in and no-access pages use ./globals.css (their own layouts); the
+// Awards & changes and My leave pages use the original site's public/style.css ((site)/layout.tsx).
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
