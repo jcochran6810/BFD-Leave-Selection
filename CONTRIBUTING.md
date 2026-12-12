@@ -37,8 +37,11 @@ change, `pnpm check` and `pnpm test:db`, pull request into `main`.
 
 ## Pull requests
 1. Into `main` (draft while unfinished). Say: what and why, test evidence, any migration.
-2. `main` is protected as in Map Testing: a pull request and the owner's review. Only the
-   owner and the hourly sync (when every check passes) merge.
+2. `main` is protected as in Map Testing ("Production Protection"): a pull request, and the
+   owner's review for every file `.github/CODEOWNERS` gives the owner. That is every file except
+   the original site's own (`legacy/`, `public/` and `docs/changes-from-original.patch`), which
+   come from Patrick's repository and need every check to pass instead. The Station Insight
+   store, the database, sign-in and security settings always need the owner's review.
 3. Merging deploys. Database migrations are applied to production by the owner.
 
 ## Rules

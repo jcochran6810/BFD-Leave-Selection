@@ -135,7 +135,7 @@ jobs:
               echo "Merged #$n into main."
               git push -q origin --delete "$branch" || true
             else
-              gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="Every check passed, but GitHub refused the automatic merge (check the main branch rule lets GitHub Actions merge pull requests). Merge it by hand."$'\n\n---\n_Sync from the original workflow._' > /dev/null
+              gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="Every check passed, but GitHub refused the automatic merge. Check that the main branch rule asks for 0 approvals plus code owner review (docs/github/production-protection-ruleset.json) and that this pull request changes only legacy/, public/ and docs/changes-from-original.patch. Merge it by hand."$'\n\n---\n_Sync from the original workflow._' > /dev/null
               exit 1
             fi
           fi

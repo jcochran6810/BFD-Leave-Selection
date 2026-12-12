@@ -1,6 +1,13 @@
-# Every change needs the owner's review (as Map Testing). The paths below are the
-# security boundary: review them line by line.
+# Every change needs the owner's review (as Map Testing), with one exception: the original
+# site's own files. Those come from Patrick's repository (texasfirehat/bfd-leave-selection)
+# through the hourly sync and go live when every check passes (CONTRIBUTING.md), so they
+# have no owner here. The last matching line decides; a line with no owner means none.
 * @jcochran6810
+/legacy/
+/public/
+/docs/changes-from-original.patch
+
+# The security boundary: always the owner's review, line by line.
 /.github/ @jcochran6810
 /supabase/ @jcochran6810
 /scripts/ @jcochran6810

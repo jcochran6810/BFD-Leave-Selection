@@ -36,16 +36,20 @@ Ticked items are done. Each open item needs your approval or a click only you ca
 - [ ] Domain `bfdleave.stationinsight.com` (one DNS record, as Vercel shows).
 
 ## GitHub
-- [ ] `main` is the default branch, protected by "Production Protection" as in Map Testing
-      (pull request, one approval, code owner review). Bypass: repository admins, and GitHub
-      Actions so the hourly sync can merge Patrick's work when every check passes.
+- [x] `main` is the default branch (2026-12-12).
+- [ ] Rule: Settings › Rules › Rulesets › New ruleset › Import a ruleset, and choose
+      `docs/github/production-protection-ruleset.json`. It is Map Testing's "Production
+      Protection" (no deleting or force-pushing `main`, pull requests only, the owner's review,
+      admins may merge their own pull requests). One difference: it asks for code owner review
+      instead of "1 approval", so the files `.github/CODEOWNERS` leaves without an owner (the
+      original site's) can merge from the hourly sync when every check passes. GitHub does not
+      accept "GitHub Actions" in a bypass list, which was the first plan.
 - [ ] Settings › Actions › General › Workflow permissions: "Read repository contents" and
       "Allow GitHub Actions to create and approve pull requests" ticked.
 - [ ] Optional: invite `texasfirehat` (Settings › Collaborators › Add people, role Write) if
       Patrick should also open pull requests here directly. Not needed for the sync.
 
 ## GitHub billing (found 2026-12-12)
-- [ ] GitHub is not running Actions jobs on private repositories of this account: "recent account
-      payments have failed or your spending limit needs to be increased". Station Insight's CI
-      (and its Canary and Schema drift jobs) have not run since. Fix under GitHub › Settings ›
-      Billing and licensing. Leave Selection is public, so its checks still run.
+- [x] GitHub had stopped running Actions jobs on private repositories ("recent account payments
+      have failed or your spending limit needs to be increased"), so Station Insight's checks had
+      not run since 2026-12-09. Budget raised 2026-12-12.
