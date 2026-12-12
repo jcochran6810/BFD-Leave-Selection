@@ -18,7 +18,8 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:legacy-unchanged && pnpm build",
     "local:db": "bash scripts/local-demo-db.sh",
     "local:standin": "node scripts/local-standin.mjs",
-    "test:browser": "node scripts/browser-smoke.mjs"
+    "test:browser": "node scripts/browser-smoke.mjs",
+    "sync:original": "node scripts/sync-original.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.86.0",

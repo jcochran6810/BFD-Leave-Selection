@@ -1,0 +1,11 @@
+# Every change needs the owner's review (as Map Testing). The paths below are the
+# security boundary: review them line by line.
+* @jcochran6810
+/.github/ @jcochran6810
+/supabase/ @jcochran6810
+/scripts/ @jcochran6810
+/src/ @jcochran6810
+/public/js/store-stationinsight.js @jcochran6810
+/next.config.ts @jcochran6810
+/package.json @jcochran6810
+/pnpm-lock.yaml @jcochran6810
