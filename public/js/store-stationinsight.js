@@ -84,7 +84,8 @@
       name: "Station Insight",
       rosterUrl: `${SI}/gear-officer/firefighters`,
       memberUrl: (id) => `${SI}/gear-officer/firefighters/${encodeURIComponent(id)}/edit`,
-      rankDateUrl: (id) => `${SI}/gear-officer/staffing/config/members/${encodeURIComponent(id)}`,
+      // The rank date is on the roster row (Station Insight 0404), edited on the member's roster page.
+      rankDateUrl: (id) => `${SI}/gear-officer/firefighters/${encodeURIComponent(id)}/edit`,
       myProblems: Array.isArray(me.roster_problems) ? me.roster_problems : [],
     },
 

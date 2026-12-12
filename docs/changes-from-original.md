@@ -21,8 +21,8 @@ proves `legacy/` matches its manifest and `public/` matches the original byte fo
 ## Behaviour that moved to the database (same results as the original)
 | Original (Google Sheet / Apps Script) | Now |
 |---|---|
-| Roster uploaded from Excel | Read live from Station Insight's roster (`firefighters` + staffing rank dates). Selections follow the member even if a badge changes |
-| Rank date column | Station Insight staffing "rank effective date"; hire date when blank (as the original) |
+| Roster uploaded from Excel | Read live from Station Insight's roster (`firefighters`, hire and rank dates included). Selections follow the member even if a badge changes |
+| Rank date column | Station Insight roster rank date (`firefighters.rank_date`, set on the member's roster page); hire date when blank (as the original) |
 | Battalion column | Station Insight shift A/B/C |
 | Admin password | Rank/assignment on the roster (BC, DC, AC, Fire Chief, South Command captains) or Station Insight department administrator |
 | Apps Script checks each submission | `leave_selection_private.check_submission`, a line-by-line port of `rules.js` (parity-tested) |

@@ -42,6 +42,12 @@ select ('e0000000-0000-0000-0000-0000000000' || lpad(n::text, 2, '0'))::uuid, '1
        ident || '@baytown.example.test'
   from people;
 
-insert into public.member_staffing_profiles (department_id, firefighter_id, rank_effective_date)
-values ('11111111-1111-1111-1111-111111111111', 'e0000000-0000-0000-0000-000000000008', '2015-06-01'),
-       ('11111111-1111-1111-1111-111111111111', 'e0000000-0000-0000-0000-000000000010', '2017-03-01');
+-- Rank dates live on the roster row (Station Insight 0404); the staffing profile holds
+-- Station Insight's mirror of both dates.
+update public.firefighters f set rank_date = v.rank_date
+  from (values ('e0000000-0000-0000-0000-000000000008'::uuid, date '2015-06-01'),
+               ('e0000000-0000-0000-0000-000000000010'::uuid, date '2017-03-01')) v(id, rank_date)
+ where f.id = v.id;
+insert into public.member_staffing_profiles (department_id, firefighter_id, rank_effective_date, hire_date)
+select f.department_id, f.id, f.rank_date, f.hire_date from public.firefighters f
+ where f.id in ('e0000000-0000-0000-0000-000000000008', 'e0000000-0000-0000-0000-000000000010');

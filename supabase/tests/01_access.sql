@@ -38,8 +38,17 @@ insert into public.firefighters (id, department_id, identifier, first_name, last
   ('f0000000-0000-0000-0000-000000000009', :other, 'cap9', 'Indy', 'Vale', '9009', 'Captain', 'A', '52000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000009', '2005-05-05'),
   ('f0000000-0000-0000-0000-000000000010', :bay, 'fc10', 'Jordan', 'Quill', '1010', 'Fire Chief', null, '51000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000010', '1995-06-06'),
   ('f0000000-0000-0000-0000-000000000011', :bay, 'ff11', 'Kai', 'West', '1111', 'Firefighter', 'B', '51000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000011', '2015-01-01');
-insert into public.member_staffing_profiles (department_id, firefighter_id, rank_effective_date)
-values (:bay, 'f0000000-0000-0000-0000-000000000003', '2018-04-01');
+-- Both dates live on the roster row (Station Insight 0404; read here since 0003). Station
+-- Insight keeps the staffing profile's copies equal to the roster; the stub has no such
+-- trigger, so three profiles are made to DIFFER from the roster to prove which one is read:
+--   captain 0303: roster rank date 2018-04-01, profile 2011-11-11;
+--   captain 0202: no roster rank date, profile 2015-02-02;
+--   ff8:          no roster hire date, profile 2017-01-01.
+update public.firefighters set rank_date = '2018-04-01' where id = 'f0000000-0000-0000-0000-000000000003';
+insert into public.member_staffing_profiles (department_id, firefighter_id, rank_effective_date, hire_date) values
+  (:bay, 'f0000000-0000-0000-0000-000000000003', '2011-11-11', '2010-07-01'),
+  (:bay, 'f0000000-0000-0000-0000-000000000002', '2015-02-02', '2008-05-10'),
+  (:bay, 'f0000000-0000-0000-0000-000000000008', null, '2017-01-01');
 
 create function lst.as_user(p_user int, p_aal text default 'aal1') returns void language plpgsql as $$
 begin
@@ -112,11 +121,19 @@ select lst.ok((leave_selection.info(:bay) ->> 'rosterCount')::int = 7, 'leave ro
 select lst.ok((select count(*) from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'rosterIssues')) = 3, 'three roster records need fixing in Station Insight');
 select lst.ok(leave_selection.admin_state(:bay) #>> '{members,0202,battalion}' = 'B', 'badge 202 shown as 0202');
 select lst.ok(leave_selection.admin_state(:bay) #>> '{members,0303,battalion}' = 'C', '"C Shift" is C-Battalion');
-select lst.ok(leave_selection.admin_state(:bay) #>> '{members,0303,rank_date}' = '2018-04-01', 'rank date from the staffing profile');
-select lst.ok(leave_selection.admin_state(:bay) #>> '{members,0202,rank_date}' = '2008-05-10', 'blank rank date counts from hire');
-select lst.ok((select count(*) from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'rankDateFromHire')) = 1, 'one captain/engineer listed without a rank date (0202; 6006 is an engineer too)')
-  where false;  -- informational; exact count asserted below
-select lst.ok((select count(*) from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'rankDateFromHire')) = 2, 'captain 0202 and engineer 6006 have no rank date');
+-- Dates: the roster row's, never the staffing profile's (0003). Under 0001 the first two
+-- read 2011-11-11 and 2015-02-02 from the profiles, and ff8 counted with the profile's hire date.
+select lst.ok(leave_selection.admin_state(:bay) #>> '{members,0303,rank_date}' = '2018-04-01', 'rank date from the roster row (the profile''s different 2011-11-11 is not used)');
+select lst.ok(leave_selection.admin_state(:bay) #>> '{members,0303,hire_date}' = '2010-07-01', 'hire date from the roster row');
+select lst.ok(leave_selection.admin_state(:bay) #>> '{members,0202,rank_date}' = '2008-05-10', 'no rank date on the roster: counts from the hire date (the profile''s 2015-02-02 is not used)');
+select lst.ok((select array_agg(x ->> 'badge' order by x ->> 'badge') from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'rankDateFromHire') x)
+              = array['0202', '6006'], 'captain 0202 and engineer 6006 have no rank date on the roster; captain 0303 has one');
+select lst.ok((select x -> 'problems' from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'rosterIssues') x where x ->> 'badge' = '8008')
+              = '["no hire date"]', 'a hire date only on the staffing profile does not count: the roster has none');
+select lst.as_owner();
+select lst.ok((select r.rank_date_from_hire from leave_selection_private.roster(:bay) r where r.badge = '0303') is false
+              and (select r.rank_date_from_hire from leave_selection_private.roster(:bay) r where r.badge = '0202'), 'rank_date_from_hire: false with a roster rank date, true without');
+select lst.as_user(1);
 select lst.ok((select count(*) from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'admins')) = 5, 'admins: BC, SC captain, AC, Fire Chief, department admin');
 
 -- ---------------------------------------------------------------- 5. members act for themselves only
@@ -210,6 +227,16 @@ select lst.as_user(2);
 select lst.ok(not (leave_selection.me(:bay) ->> 'is_admin')::boolean, 'captain moved off South Command: no longer administers');
 select lst.as_user(3);
 select lst.ok((leave_selection.me(:bay) ->> 'is_admin')::boolean, 'captain moved to South Command: administers');
+-- a rank date or hire date typed on the roster counts at once; the staffing profile's copy does not
+select lst.as_owner();
+update public.firefighters set rank_date = '2021-03-03' where id = 'f0000000-0000-0000-0000-000000000002';
+update public.member_staffing_profiles set rank_effective_date = '1990-01-01' where firefighter_id = 'f0000000-0000-0000-0000-000000000003';
+update public.firefighters set hire_date = '2017-01-01' where id = 'f0000000-0000-0000-0000-000000000008';
+select lst.as_user(3);
+select lst.ok(leave_selection.admin_state(:bay) #>> '{members,0202,rank_date}' = '2021-03-03', 'rank date set on the roster seen at once');
+select lst.ok(leave_selection.admin_state(:bay) #>> '{members,0303,rank_date}' = '2018-04-01', 'a changed staffing-profile rank date changes nothing');
+select lst.ok((select array_agg(x ->> 'badge') from jsonb_array_elements(leave_selection.admin_state(:bay) -> 'rankDateFromHire') x) = array['6006'], 'captain 0202 no longer listed without a rank date');
+select lst.ok(leave_selection.admin_state(:bay) #>> '{members,8008,hire_date}' = '2017-01-01', 'hire date set on the roster: the member joins the leave roster');
 
 -- ---------------------------------------------------------------- 9. read-only when past due; nothing reachable directly
 select lst.as_owner();
@@ -233,4 +260,4 @@ select lst.as_owner();
 select lst.ok(leave_selection_private.batt_on('2027-01-06') = 'A' and leave_selection_private.is_day1('2027-01-06'), 'rotation: A tour starts 2027-01-06');
 reset role;
 drop schema lst cascade;
-do $$ begin raise notice 'Σ access: module switch, Baytown-only, admins from the roster (rank, South Command), own-badge only, authenticator, live roster changes, read-only, append-only history — all pass'; end $$;
+do $$ begin raise notice 'Σ access: module switch, Baytown-only, admins from the roster (rank, South Command), hire and rank dates from the roster row, own-badge only, authenticator, live roster changes, read-only, append-only history — all pass'; end $$;

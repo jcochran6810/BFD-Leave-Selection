@@ -43,3 +43,17 @@ fi
 [ "$("${PSQL[@]}" -At -d ls_stub -c "select count(*) from leave_selection.schema_migrations where version = '0002_baytown'")" = 0 ] \
   || { echo "✗ a refused 0002 must not be recorded" >&2; exit 1; }
 echo "  Σ 0002: refuses without Baytown, records nothing"
+
+# 0003 refuses (and changes and records nothing) until Station Insight's 0404 has added firefighters.rank_date
+"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql -c "alter table public.firefighters drop column rank_date" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
+for m in supabase/migrations/0001_foundation.sql supabase/migrations/0002_baytown.sql; do "${PSQL[@]}" --single-transaction -d ls_stub -f "$m" >/dev/null; done
+if "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0003_rank_date_from_roster.sql >/dev/null 2>&1; then
+  echo "✗ 0003 must refuse to run before Station Insight's 0404 (no firefighters.rank_date)" >&2; exit 1
+fi
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select count(*) from leave_selection.schema_migrations where version = '0003_rank_date_from_roster'")" = 0 ] \
+  || { echo "✗ a refused 0003 must not be recorded" >&2; exit 1; }
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select prosrc like '%member_staffing_profiles%' from pg_proc where oid = 'leave_selection_private.roster(uuid)'::regprocedure")" = t ] \
+  || { echo "✗ a refused 0003 must leave roster() as it was" >&2; exit 1; }
+echo "  Σ 0003: refuses before Station Insight 0404 (no roster rank date), changes and records nothing"
