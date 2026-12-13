@@ -4,6 +4,14 @@ import { z } from "zod";
 
 const badge = z.string().trim().max(10);
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoOrEmpty = z.union([iso, z.literal("")]);
+const uuid = z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/);
+// A note or reason: trimmed here, and blank space alone reaches the database as "", which
+// refuses it in its own plain words where one is required ("Give a reason for removing this
+// award.") rather than "That request could not be read.".
+const note = z.string().trim().max(300);
+const svChoices = z.array(z.array(z.string().max(12)).max(6)).max(10);
+const ptoDays = z.array(z.object({ date: z.string().max(12), code: z.string().max(4).optional() }).strict()).max(200);
 
 /** The site's requests (the same names the Google Sheet backend answered), and their arguments. */
 export const request = z.discriminatedUnion("action", [
@@ -12,8 +20,8 @@ export const request = z.discriminatedUnion("action", [
   z.object({ action: z.literal("loadMember"), badge }).strict(),
   z.object({
     action: z.literal("submit"), badge,
-    sv: z.array(z.array(z.string().max(12)).max(6)).max(10),
-    pto: z.array(z.object({ date: z.string().max(12), code: z.string().max(4).optional() }).strict()).max(200),
+    sv: svChoices,
+    pto: ptoDays,
     svDeclined: z.boolean().optional(),
     svFewer: z.boolean().optional(),
   }).strict(),
@@ -28,6 +36,25 @@ export const request = z.discriminatedUnion("action", [
     results: z.object({ awards: z.array(z.unknown()).max(50000), svReview: z.array(z.unknown()).max(5000), ptoDenied: z.array(z.unknown()).max(50000) }).passthrough(),
   }).strict(),
   z.object({ action: z.literal("clearSelections") }).strict(),
+
+  // Leave Selection v2 (migration 0004): the Awards & changes and My leave pages (src/app/(site)).
+  // The deadline notice's two functions are NOT here: only Station Insight calls them (/api/notice).
+  // my_leave is not here either: the My leave page reads it on the server (src/app/(site)/my-leave/page.tsx).
+  z.object({ action: z.literal("setDeadline"), deadline: isoOrEmpty, reminderDays: z.number().int().min(1).max(60) }).strict(),
+  z.object({
+    action: z.literal("saveRound"), kind: z.enum(["reassign", "late"]),
+    requests: z.array(z.string().max(40)).min(1).max(2000),
+    awards: z.array(z.unknown()).max(20000), review: z.array(z.unknown()).max(2000), denied: z.array(z.unknown()).max(20000),
+  }).strict(),
+  z.object({ action: z.literal("approveRelease"), firefighterId: uuid, effective: isoOrEmpty, note }).strict(),
+  z.object({ action: z.literal("dismissShiftChange"), firefighterId: uuid, note }).strict(),
+  z.object({ action: z.literal("addAward"), firefighterId: uuid, date: iso, code: z.enum(["SV", "V", "H"]), note, overCap: z.boolean() }).strict(),
+  z.object({ action: z.literal("removeAward"), awardId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), reason: note }).strict(),
+  z.object({
+    action: z.literal("submitReselection"), badge, sv: svChoices, pto: ptoDays,
+    svDeclined: z.boolean().optional(), svFewer: z.boolean().optional(),
+  }).strict(),
+  z.object({ action: z.literal("requestOpenDay"), date: iso, code: z.enum(["V", "H"]) }).strict(),
 ]);
 export type LeaveRequest = z.infer<typeof request>;
 
@@ -47,6 +74,15 @@ export function toRpc(r: LeaveRequest, department: string): { fn: string; args: 
     case "unblockDay": return { fn: "unblock_day", args: { p_department, p_date: r.date } };
     case "saveResults": return { fn: "save_results", args: { p_department, p_results: r.results } };
     case "clearSelections": return { fn: "clear_selections", args: { p_department } };
+    // 0004
+    case "setDeadline": return { fn: "set_deadline", args: { p_department, p_deadline: r.deadline, p_reminder_days: r.reminderDays } };
+    case "saveRound": return { fn: "save_round", args: { p_department, p_kind: r.kind, p_requests: r.requests, p_awards: r.awards, p_review: r.review, p_denied: r.denied } };
+    case "approveRelease": return { fn: "approve_release", args: { p_department, p_firefighter: r.firefighterId, p_effective: r.effective, p_note: r.note } };
+    case "dismissShiftChange": return { fn: "dismiss_shift_change", args: { p_department, p_firefighter: r.firefighterId, p_note: r.note } };
+    case "addAward": return { fn: "add_award", args: { p_department, p_firefighter: r.firefighterId, p_day: r.date, p_code: r.code, p_note: r.note, p_over_cap: r.overCap } };
+    case "removeAward": return { fn: "remove_award", args: { p_department, p_award: r.awardId, p_reason: r.reason } };
+    case "submitReselection": return { fn: "submit_reselection", args: { p_department, p_badge: r.badge, p_sv: r.sv, p_pto: r.pto, p_sv_declined: !!r.svDeclined, p_sv_fewer: !!r.svFewer } };
+    case "requestOpenDay": return { fn: "request_open_day", args: { p_department, p_day: r.date, p_code: r.code } };
   }
 }
 

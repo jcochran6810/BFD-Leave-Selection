@@ -1,10 +1,27 @@
 // LOCAL ONLY. Walks the site in a real browser against scripts/local-standin.mjs and the
 // made-up roster in supabase/local/demo-seed.sql (run scripts/local-demo-db.sh first).
 //   node scripts/browser-smoke.mjs [site] [screenshot dir]
+//   env PGHOST PGPORT PGUSER PGDATABASE: the same LOCAL database as the stand-in (a roster
+//   shift is changed directly in it, as Station Insight would; default /tmp, 5433, ls_demo)
 import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
+const require = createRequire(import.meta.url);
 // Playwright is not a project dependency: use the one installed on the machine.
-const { chromium } = createRequire(import.meta.url)("playwright");
+const { chromium } = require("playwright");
+const R = require("../public/js/rules.js");        // the original rules, unchanged
+const ExcelJS = require("../public/vendor/exceljs.min.js");
+
+const PG = { PGHOST: process.env.PGHOST ?? "/tmp", PGPORT: process.env.PGPORT ?? "5433", PGUSER: process.env.PGUSER ?? "postgres", PGDATABASE: process.env.PGDATABASE ?? "ls_demo" };
+if (!/^(\/|localhost$|127\.0\.0\.1$)/.test(PG.PGHOST)) { console.error(`Refusing non-local database host ${PG.PGHOST}`); process.exit(2); }
+const sql = (q) => {
+  const r = spawnSync("psql", ["-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-c", q], { env: { ...process.env, ...PG }, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(r.stderr);
+  return r.stdout.trim();
+};
 
 const SITE = process.argv[2] ?? "http://localhost:3000";
 const SHOTS = process.argv[3] ?? null;
@@ -13,7 +30,7 @@ const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
-page.on("dialog", (d) => d.accept());
+page.on("dialog", (d) => d.accept());   // the original site's native confirm() (Sort and assign)
 const shot = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
 const step = (s) => console.log("ok -", s);
 
@@ -34,6 +51,38 @@ async function signOut() {
 const store = (fn, ...args) => page.evaluate(async ([fn, args]) => {
   try { return { ok: true, value: await window.BFDStore[fn](...args) }; } catch (e) { return { ok: false, error: e.message }; }
 }, [fn, args]);
+/** One request to /api/leave as the signed-in person (the same door the pages use). */
+const api = (action, args = {}) => page.evaluate(async (body) => {
+  const r = await fetch("/api/leave", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { status: r.status, ...(await r.json()) };
+}, { action, ...args });
+/** The new pages' confirm dialog (a native <dialog>): press its OK button. */
+const confirmDialog = async (ok) => {
+  const d = page.locator("dialog.modal[open]");
+  await d.waitFor();
+  await d.getByRole("button", { name: ok, exact: true }).click();
+  await d.waitFor({ state: "hidden" });
+};
+const text = async (re) => { await page.getByText(re).first().waitFor(); };
+/** At a phone's width the page itself never scrolls sideways: a wide table scrolls inside its own box. */
+async function fitsPhone(what, ready) {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.reload();
+  await page.locator(ready).first().waitFor();
+  const [doc, inner] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  assert.ok(doc <= inner, `${what}: the page is ${doc}px wide on a ${inner}px screen`);
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+/** A duty day of the battalion, after today, with at least `need` slots open (and `minUsed` taken), not one of `avoid`. */
+function openDay(st, batt, { need = 1, minUsed = 0, avoid = [], from = "" } = {}) {
+  const s = st.settings;
+  for (let d = R.addDays([s.today, s.periodStart, from].sort().at(-1), 1); d <= s.periodEnd; d = R.addDays(d, 1)) {
+    if (R.battOn(d) !== batt || avoid.includes(d) || (st.usedSlots[d] ?? 0) < minUsed) continue;
+    if (5 - (st.usedSlots[d] ?? 0) - Math.min(5, st.blocked[d]?.slots ?? 0) >= need) return d;
+  }
+  throw new Error(`no open ${batt} day`);
+}
+
 const randomPick = (badge, seed) => page.evaluate(async ([badge, seed]) => {
   const R = window.BFDRules, d = await window.BFDStore.loadMember(badge);
   const x = R.randomSubmission(d.member, d.period, R.rng(seed));
@@ -81,6 +130,10 @@ await signIn("cap-sc-b");
 assert.equal(await page.locator('nav a[data-route="admin"]').count(), 1);
 step("South Command captain administers; Station 1 captain does not");
 await signOut();
+await signIn("eng-1c");
+assert.equal(await page.locator('nav a[data-route="admin"]').count(), 1);
+step("a Station Insight manager given Leave Selection administers it (v2)");
+await signOut();
 
 // 4. a battalion chief: roster from Station Insight, sort and assign, post results
 await signIn("bc-a");
@@ -96,15 +149,41 @@ for (const [b, seed] of [["4402", 11], ["4403", 12], ["3301", 13], ["2201", 14],
   assert.ok(r.ok && r.value.ok, `${b}: ${r.error ?? JSON.stringify(r.value)}`);
 }
 step("administrator sees the live roster and submits for members");
-await page.reload();
+
+// 4a. v2: Awards & changes before results are posted — the deadline and its notification
+let st = (await api("adminState")).data;
+await page.goto(`${SITE}/admin/awards`);
+await page.getByRole("heading", { name: "Awards & changes", level: 1 }).waitFor();
+await text("After results are posted");
+await page.getByLabel("Deadline (last day to select)").fill(st.settings.today);
+await page.getByRole("button", { name: "Save deadline" }).click();
+await text(/Deadline set to the end of/);
+const waiting = st.notSubmitted.length, noEmail = st.notSubmitted.filter((x) => !x.hasEmail).length;
+assert.ok(waiting > 0 && noEmail === 1, `${waiting} waiting, ${noEmail} without email`);
+await page.getByRole("button", { name: "Send deadline notification" }).click();
+// the deadline is today, so the confirmation names the before-the-deadline wording
+assert.match(await page.locator("dialog.modal[open]").textContent(), /Subject: “Select your leave by [A-Z][a-z]+day, /);
+await confirmDialog("Send emails");
+await text(`Deadline notification sent: ${waiting - 1} emails sent, 1 with no email on the roster.`);
+await text("Notifications sent");
+await shot("4a-deadline-notice");
+const again = await page.evaluate(async () => (await fetch("/api/notice", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json());
+assert.match(again.error, /less than 5 minutes ago/);
+step("deadline saved; deadline notification 'sent' through the stand-in (no email) and recorded; a second within 5 minutes refused");
+
+await page.goto(`${SITE}/#/admin`);
 await page.waitForSelector("text=Open the roster in Station Insight");
+assert.equal(await page.locator('main a[href="/admin/awards"]').count(), 1);
 await shot("4-admin");
 await page.click("#run");
 await page.waitForSelector("text=Sort and assign complete");
 await page.click("#publish");
+await page.locator(".modal [data-yes]").click();             // "Posting makes these awards final"
 await page.waitForSelector("text=Results are visible to members");
+assert.ok(await page.locator("#run").isDisabled());
+await text("Results are posted and final, so Sort and assign does not run again.");
 await shot("5-admin-after-run");
-step("sort and assign runs and results are posted");
+step("sort and assign runs; posting asks first and makes the awards final; Sort and assign is then disabled");
 await signOut();
 
 // 5. the firefighter sees results
@@ -115,6 +194,178 @@ await page.click(".name-btn");
 await page.waitForSelector("text=Seniority vacation");
 await shot("6-member-results");
 step("member sees their awarded leave");
+
+// 6. v2: My leave — awarded days, and an open day (first come, first served)
+await page.goto("about:blank");                               // a fresh load of My results (no route still rendering)
+await page.goto(`${SITE}/#/results`);
+await page.getByRole("heading", { name: /Leave Awards/ }).waitFor();
+assert.equal(await page.locator('main a[href="/my-leave"]').count(), 1);
+await page.click('main a[href="/my-leave"]');
+await page.getByRole("heading", { name: /My awarded leave/ }).waitFor();
+await page.getByRole("heading", { name: /Open days/ }).waitFor();
+const firstOpen = page.locator("#open-days ~ details[open] button, section:has(#open-days) details[open] button").first();
+const openLabel = await firstOpen.getAttribute("aria-label");
+await firstOpen.click();
+await confirmDialog("Request V");
+await text(/is awarded to you\./);
+await page.locator("td", { hasText: /^Open day$/ }).first().waitFor();   // how it was awarded, in My awarded leave
+await shot("7-my-leave");
+step(`My leave shows the awards; ${openLabel} → awarded`);
+await fitsPhone("My leave", "td");
+step("My leave at 375px: the page does not scroll sideways");
+await page.goto(`${SITE}/admin/awards`);
+await text("Leave Selection administration is for");
+const memberNotice = await page.evaluate(async () => (await fetch("/api/notice", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status);
+assert.equal(memberNotice, 403);
+step("a member cannot open Awards & changes or send the deadline notification");
+await signOut();
+
+// 7. v2: a shift change in Station Insight; a chief approves the release; a late request
+const [moverId, moverBadge, moverFrom, moverName] = sql(`select f.identifier, f.badge_number, f.shift, f.first_name || ' ' || f.last_name
+    from leave_selection.awards a join public.firefighters f on f.id = a.firefighter_id
+   where a.status = 'awarded' and f.identifier in ('ff-2', 'ff-3') group by 1, 2, 3, 4 order by count(*) desc, 1 limit 1`).split("|");
+assert.ok(moverId, "a member with awards to move");
+const moverTo = { A: "B", B: "C", C: "A" }[moverFrom];
+sql(`update public.firefighters set shift = '${moverTo}' where identifier = '${moverId}'`);
+await signIn("bc-a");
+await page.goto(`${SITE}/admin/awards`);
+const change = page.locator("li.member-block", { hasText: moverName });
+await change.waitFor();
+await change.getByRole("button", { name: /Approve release/ }).click();
+await confirmDialog("Approve the release");
+const approved = page.getByText(new RegExp(`Release approved for ${moverName}: \\d+ days? released`)).first();
+await approved.waitFor();
+const nReleased = Number(/: (\d+) days? released/.exec(await approved.textContent())[1]);
+assert.ok(nReleased > 0, "the release freed at least one day");
+// the list itself, once the page has read the data again (not just the card's heading)
+const releasedRows = page.locator('section[aria-labelledby="released"] tbody tr', { hasText: moverName });
+await releasedRows.first().waitFor();
+assert.equal(await releasedRows.count(), nReleased);
+// the result is said outside the rows: still on screen after the row has left the list
+assert.equal(await change.count(), 0, "the decided shift change left the waiting list");
+assert.ok(await page.getByRole("status").filter({ hasText: `Release approved for ${moverName}` }).isVisible(),
+  "the release result stays on screen after the page reads its data again");
+// at 1280px the 'Decided this period' table fits its card, the special-instance button included
+const decided = await page.evaluate(() => {
+  const wrap = document.querySelector('section[aria-labelledby="shift-changes"] .table-wrap');
+  const btn = wrap?.querySelector(".cell-action button")?.getBoundingClientRect();
+  return { scroll: wrap?.scrollWidth, client: wrap?.clientWidth, btnRight: btn?.right, wrapRight: wrap?.getBoundingClientRect().right };
+});
+assert.ok(decided.btnRight, "the special-instance button is in the Decided table");
+assert.ok(decided.scroll <= decided.client && decided.btnRight <= decided.wrapRight,
+  `the Decided table is ${decided.scroll}px in a ${decided.client}px box at 1280px`);
+await shot("8-shift-change");
+step(`${moverName} moved ${moverFrom}→${moverTo} in Station Insight; release approved; ${nReleased} slot(s) listed as released; the result stays on screen; the Decided table fits its card`);
+await fitsPhone("Awards & changes", 'section[aria-labelledby="released"] tbody tr');
+step("Awards & changes at 375px: the page does not scroll sideways (the tables scroll in their own box)");
+
+await page.goto(`${SITE}/#/admin`);
+await page.waitForSelector("#lock");
+await page.click("#lock");                                    // reopen selections for a late request
+await page.waitForSelector("text=Selections reopened");
+const late = await randomPick("4405", 21);
+const lateSave = await store("submit", "4405", late.sv, late.pto, false, false);
+assert.ok(lateSave.ok && lateSave.value.ok, lateSave.error ?? JSON.stringify(lateSave.value));
+st = (await api("adminState")).data;
+assert.equal(st.pendingLate.length, 1);
+const reselectDay = openDay(st, moverTo);
+step("selections reopened; a late request saved after results were posted");
+await signOut();
+
+// 8. v2: the member selects again on the new shift (My leave)
+await signIn(moverId);
+await page.goto(`${SITE}/my-leave`);
+await page.getByRole("heading", { name: "Select again on your new shift" }).waitFor();
+await page.getByLabel(/I decline seniority vacation/).check();
+await page.getByLabel("Day 1", { exact: true }).fill(reselectDay);
+await page.getByRole("button", { name: "Save my new selection" }).click();
+await text("Your new selection is saved.");
+await shot("9-reselection");
+step(`${moverName} saved a new selection (PTO ${reselectDay}) on My leave`);
+await signOut();
+
+// 9. v2: the open-slot round, awards by hand, a special instance over the cap, the calendar
+await signIn("bc-a");
+await page.goto(`${SITE}/admin/awards`);
+await page.getByRole("button", { name: "Run the open-slot round" }).click();
+await confirmDialog("Run the round");
+await text(/Round saved\. New selections after a shift change: 1 request, .* Late requests: 1 request/);
+await text("Rounds run this period (2)");
+await shot("10-round");
+step("open-slot round: the new selection, then the late request, into the slots left");
+
+st = (await api("adminState")).data;
+const moved = st.awards.find((a) => a.badge === moverBadge && a.status === "awarded" && a.date === reselectDay);
+assert.ok(moved && moved.origin === "reassign", "the new selection's day is awarded in the round");
+const ff1Days = st.awards.filter((a) => a.badge === "4401" && a.status === "awarded").map((a) => a.date);
+const addDay = openDay(st, "A", { avoid: ff1Days });
+const form = page.locator('form[aria-labelledby="add-award"]');
+await form.getByLabel("Member", { exact: true }).selectOption("4401");
+await form.getByLabel("Day", { exact: true }).fill(addDay);
+await form.getByRole("button", { name: "Add award" }).click();
+await text(`Added V on ${R.fmt(addDay)} for Morgan Underwood.`);
+await page.getByLabel(/Member \(name or badge\)/).fill("4401");
+await page.getByRole("button", { name: `Remove Morgan Underwood's V on ${R.fmt(addDay)}` }).click();
+await page.locator("dialog.modal[open] textarea").fill("Entered on the wrong day");
+await confirmDialog("Remove the award");
+await text(`Removed Morgan Underwood's V on ${R.fmt(addDay)}.`);
+step(`award added by hand (${addDay}) and removed with a reason`);
+
+st = (await api("adminState")).data;
+// a day full of awards and blocked slots (a day blocked for everyone takes no leave at all)
+const overDay = openDay(st, moverTo, { minUsed: 1, avoid: [reselectDay], from: R.addDays(reselectDay, 1) });
+const used = st.usedSlots[overDay] ?? 0;
+const blocked = await api("blockDays", { dates: [overDay], slots: 5 - used, note: "Training" });
+assert.ok(blocked.ok, blocked.error);
+await page.reload();
+await page.getByRole("button", { name: "Add a special instance over the 5 allowed slots" }).first().click();
+assert.equal(await form.getByLabel("Member", { exact: true }).inputValue(), moverBadge);
+assert.ok(await form.getByLabel(/Over the 5 allowed slots/).isChecked());
+await form.getByLabel("Day", { exact: true }).fill(overDay);
+await form.getByLabel(/^Note/).fill("Shift change: approved by the Fire Chief");
+await form.getByRole("button", { name: "Add award" }).click();
+await text(`Added V on ${R.fmt(overDay)} for ${moverName} (over the 5 allowed slots).`);
+await page.locator("td .pill-over").first().waitFor();          // the page has read the awards again
+step(`special instance over the 5 allowed slots for ${moverName} on a full day (${overDay})`);
+
+await page.getByRole("button", { name: "View leave calendar" }).click();
+const cal = page.locator("#calendar-view table");
+await cal.waitFor();
+assert.match(await cal.locator("thead").textContent(), /Over the 5 allowed slots/);
+const overCell = cal.locator("td.over", { hasText: moverName.split(" ").at(-1) });
+assert.equal(await overCell.count(), 1);
+await shot("11-calendar");
+const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download leave calendar (Excel)" }).click()]);
+assert.match(download.suggestedFilename(), /^BFD_Leave_Calendar_.*\.xlsx$/);
+const dir = mkdtempSync(join(tmpdir(), "ls-smoke-"));
+try {
+  const file = join(dir, download.suggestedFilename());
+  await download.saveAs(file);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(readFileSync(file));
+  assert.equal(wb.getWorksheet("Leave Calendar").getRow(1).getCell(8).value, "Over the 5 allowed slots");
+  assert.equal(wb.getWorksheet("Over the 5 allowed slots").rowCount, 2);
+} finally { rmSync(dir, { recursive: true, force: true }); }
+step("Leave Calendar from the ledger: viewed and downloaded, with the 'Over the 5 allowed slots' column and sheet");
+await signOut();
+
+// 10. the moved member sees the round's award, never marked over the cap
+await signIn(moverId);
+await page.goto(`${SITE}/my-leave`);
+await page.locator("td", { hasText: /^New selection after a shift change$/ }).first().waitFor();
+assert.doesNotMatch(await page.textContent("main"), /Over the 5 allowed slots/);
+// a day the member now holds is never also listed as not awarded
+const shown = await page.evaluate(() => {
+  const sec = document.querySelector('section[aria-labelledby="awarded"]');
+  const awarded = [...sec.querySelectorAll("tbody tr td:first-child")].map((td) => td.textContent.trim());
+  const h = [...sec.querySelectorAll("h3")].find((x) => x.textContent === "Single PTO not awarded");
+  const denied = h ? [...h.nextElementSibling.querySelectorAll("li > span:first-child")].map((s) => s.firstChild.textContent.trim()) : [];
+  return { awarded, denied };
+});
+assert.ok(shown.awarded.length > 0);
+assert.deepEqual(shown.denied.filter((d) => shown.awarded.includes(d)), [], "an awarded day is also listed as not awarded");
+await shot("12-member-after-round");
+step("the moved member sees the new award; the special instance is not labelled for members");
 
 assert.deepEqual(errors, [], `page errors: ${errors.join("; ")}`);
 await browser.close();

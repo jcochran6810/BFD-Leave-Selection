@@ -14,6 +14,13 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       order, and Leave Selection is never on an order. Not urgent (Baytown's term runs to
       2029-11-01, no renewal scheduled); logged in Station Insight's `fix_list.md`.
 - [ ] Platform admin: switch **Leave Selection** on for Baytown only.
+- [ ] Review and merge branch `claude/leave-deadline-notice`: the endpoint
+      `/api/modules/leave-selection/deadline-notice` that sends "Select your leave by …" (or, once
+      the deadline has passed, "Leave selection: the deadline was …") when a
+      Leave Selection administrator clicks **Send deadline notification** (your approval of
+      2026-12-12 for this one send to @baytown.org; every other send stays withheld). Until it is
+      live, the button answers "Station Insight does not offer the deadline notification yet, so
+      nothing was sent."
 
 ## Supabase (Station Insight project)
 - [x] Applied `0001_foundation.sql` (as `leave_selection_foundation`) then `0002_baytown.sql`
@@ -25,6 +32,21 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       date and rank date from the roster row (`firefighters.hire_date`, `firefighters.rank_date`)
       instead of the staffing profile. It refuses, changing nothing, if 0404 is not applied yet.
       Same dates as before for every member (0404 keeps the profile equal to the roster).
+- [ ] Apply `0004_awards_and_changes.sql` (as `leave_selection_awards_and_changes`) AFTER 0003:
+      the awards ledger (posting results the first time makes them final), the selection
+      deadline (read in the department's time zone, `departments.timezone`) and its notice,
+      open-slot rounds, shift-change release and reselection, open days, manual and
+      over-the-cap awards. Station Insight managers with Leave Selection in their module access
+      also administer. It refuses, changing nothing, if 0003 is not applied or Station Insight
+      has no `departments.timezone`. Apply it together with the site release that has the
+      Awards & changes and My leave pages: once results are posted they are final, and later
+      changes are made there (the current pages keep working, with the same calls). It also
+      refuses if Station Insight has no `public.is_deliverable_email` (its 0302), which it uses to
+      count "no email" the way Station Insight sends.
+- [ ] Right after 0004 is applied: run **Sort and assign** again before the first **Post results
+      to members**. Results saved before 0004 do not say who was in the draw, so posting them is
+      refused ("Run Sort and assign again before posting results"). Production has such a row
+      today (a draw saved with no selections).
 - [ ] Data API → exposed schemas: add `leave_selection` only. Never `leave_selection_private`.
       (Supabase › Project Settings › Data API › Exposed schemas.) Without it the site answers
       "not open to you" for everyone.

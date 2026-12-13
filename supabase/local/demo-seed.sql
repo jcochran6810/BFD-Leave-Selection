@@ -3,7 +3,8 @@
 -- Sign in with department code baytownfd, the identifier below, password "demo".
 --   bc-a      Battalion Chief, South Command, A   (administrator)
 --   cap-sc-b  Captain, South Command, B           (administrator)
---   ff-1 …    Firefighters, Engineers, Captains   (members)
+--   eng-1c    Engineer, C, Station Insight manager given Leave Selection (administrator; v2 "module manager")
+--   ff-1 …    Firefighters, Engineers, Captains   (members; ff-6 has no email on the roster)
 insert into public.department_modules (department_id, module) values ('11111111-1111-1111-1111-111111111111', 'leave_selection');
 
 with people(n, ident, first, last, badge, rank, shift, station, hired) as (values
@@ -51,3 +52,10 @@ update public.firefighters f set rank_date = v.rank_date
 insert into public.member_staffing_profiles (department_id, firefighter_id, rank_effective_date, hire_date)
 select f.department_id, f.id, f.rank_date, f.hire_date from public.firefighters f
  where f.id in ('e0000000-0000-0000-0000-000000000008', 'e0000000-0000-0000-0000-000000000010');
+
+-- Leave Selection v2 (0004). A Station Insight manager whose module access includes Leave
+-- Selection administers it (V8); and one member with no email on the roster, so "Send deadline
+-- notification" has someone it cannot email (the local stand-in never sends email).
+update public.department_members set role = 'manager', module_access = '{leave_selection}'
+ where user_id = 'd0000000-0000-0000-0000-000000000012';
+update public.firefighters set email = null where id = 'e0000000-0000-0000-0000-000000000018';

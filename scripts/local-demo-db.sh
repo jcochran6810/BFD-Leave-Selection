@@ -11,4 +11,5 @@ PSQL=(psql -q -X -v ON_ERROR_STOP=1)
 for f in supabase/local/station-insight-stub.sql supabase/local/baytown-before.sql supabase/migrations/*.sql supabase/local/demo-seed.sql; do
   "${PSQL[@]}" -d ls_demo -f "$f" >/dev/null
 done
-echo "ls_demo ready: sign in with department code baytownfd, identifier bc-a (admin) or ff-1 (member), password demo"
+echo "ls_demo ready: sign in with department code baytownfd, identifier bc-a or eng-1c (administrators) or ff-1 (member), password demo"
+echo "pages: / (the original site), /admin/awards (Awards & changes), /my-leave (My leave)"

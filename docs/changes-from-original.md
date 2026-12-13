@@ -19,6 +19,10 @@ proves `legacy/` matches its manifest and `public/` matches the original byte fo
 |  | Roster card shows the Station Insight roster (counts, records to fix with links, day staff, rank dates, administrators) instead of the Excel upload | One roster for all of Station Insight |
 |  | A promoted member with no rank date on the roster shows "Not set" (roster table, profile) instead of the hire date the rules fall back to | The hire date was being read as their rank date |
 |  | Results card: "View leave calendar" and "Print leave calendar" under the Excel download, showing the Leave Calendar sheet of that same workbook | Admins asked to see and print it without Excel |
+|  | Leave Selection v2: a link to **Awards & changes** beside Sign out on the Administration page, and one to **My leave** on the My results page (Station Insight only) | The new pages (`src/app/(site)/`) are our code, not the original's |
+|  | Leave Selection v2: once results are posted, **Sort and assign** is disabled with "Results are posted and final…" and a link to Awards & changes; the first **Post results to members** asks to confirm that posting makes the awards final | Posted awards are final (decision V1); the database refuses a new run anyway |
+|  | Leave Selection v2: once results are posted, one sentence under the calendar buttons says the special instances over the 5 allowed slots are only in the calendar on Awards & changes | That calendar is built from the original rules, which show at most 5 a day |
+|  | Leave Selection v2: My results reads seniority vacation by its code, so an SV award an administrator adds by hand shows as "Seniority vacation awarded." (not "referred to the Chief", and not under Single PTO) | Hand-added SV has no choice number |
 
 ## Behaviour that moved to the database (same results as the original)
 | Original (Google Sheet / Apps Script) | Now |
@@ -32,4 +36,19 @@ proves `legacy/` matches its manifest and `public/` matches the original byte fo
 | Sheet history | Append-only submission history and audit log |
 
 Not changed: sort and assign (runs in the browser, as before), the Excel calendar export, every
-page, message and rule.
+page, message and rule. `public/js/rules.js` is never edited: the open-slot round and the
+Leave Calendar from the awards ledger call it unchanged (`src/lib/round.ts`,
+`src/lib/ledger-calendar.ts`).
+
+## Leave Selection v2 (migration 0004): what is new, and where it lives
+Everything after the annual draw is on two new pages that use the original site's look
+(`public/style.css`) but are this project's code (`src/app/(site)/`), not edits to the original:
+- **Awards & changes** (`/admin/awards`, administrators): deadline and "Send deadline
+  notification" (emails go out through Station Insight, only when an administrator clicks), the
+  open-slot round (new selections after a shift change, then late requests), shift changes
+  (approve the release or keep the awards), the awards list (add one, remove one with a reason,
+  special instances "Over the 5 allowed slots"), released slots, and the Leave Calendar from the
+  awards ledger with an "Over the 5 allowed slots" column.
+- **My leave** (`/my-leave`, everyone): my awarded days, a new selection after an approved shift
+  change, and open days to request.
+See `docs/awards-and-changes.md` for the rules in plain words.

@@ -578,10 +578,11 @@
   async function showResults(badge) {
     const r = await Store.results(badge), flow = $("#flow");
     if (!r || !r.published) { flow.innerHTML = alertBox("error", "Results are not available."); return; }
-    const sv = r.awards.filter((a) => a.source === "SV"), pto = r.awards.filter((a) => a.source === "PTO");
+    const sv = r.awards.filter((a) => a.code === "SV"), pto = r.awards.filter((a) => a.code !== "SV");
+    const svChoice = (sv.find((a) => a.choice) || {}).choice;
     const svHtml = !r.submitted ? "<p>No selections were submitted for this badge.</p>"
       : r.svDeclined ? `<p><span class="pill pill-err">Declined</span> You declined seniority vacation.</p>`
-      : sv.length ? `${alertBox("ok", `Awarded your ${ORD[sv[0].choice - 1]} choice.`)}
+      : sv.length ? `${alertBox("ok", svChoice ? `Awarded your ${ORD[svChoice - 1]} choice.` : "Seniority vacation awarded.")}
           <ul class="list">${sv.map((a) => `<li><span>${fmt(a.date)}</span><span class="pill pill-code">SV</span></li>`).join("")}</ul>`
       : alertBox("error", "None of your SV choices could be awarded. Your request has been referred to the Chief for review.");
     flow.innerHTML = profileCard(r.member) + `
@@ -596,7 +597,8 @@
   async function pageResults() {
     const info = await Store.info();
     main.innerHTML = `<section class="hero"><h1>Leave Awards · ${R.periodLabel(info.period)}</h1>
-      <p>${info.published ? "Enter your badge number to see the days you were awarded." : "Results have not been posted yet. Check back after the selection closes and leave has been assigned."}</p></section>
+      <p>${info.published ? "Enter your badge number to see the days you were awarded." : "Results have not been posted yet. Check back after the selection closes and leave has been assigned."}</p>
+      ${Store.mode === "stationinsight" ? `<p><a href="/my-leave">My leave</a>: every day you have this year, a new selection after a shift change, and open days to request.</p>` : ""}</section>
       ${info.published ? badgeCard() : ""}`;
     if (info.published) bindBadge(showResults);
   }
@@ -690,7 +692,7 @@
     const demo = Store.mode === "local";
     main.innerHTML = `
       ${f && f.where === "top" ? alertBox(f.kind, esc(f.text)) : ""}
-      <section class="hero hero-row"><h1>Administration</h1><button class="btn btn-ghost" id="signout">Sign out</button></section>
+      <section class="hero hero-row"><h1>Administration</h1><span>${Store.mode === "stationinsight" ? `<a class="btn" href="/admin/awards">Awards &amp; changes</a> ` : ""}<button class="btn btn-ghost" id="signout">Sign out</button></span></section>
       <div class="stats">
         <div class="stat"><span class="stat-num">${members.length}</span><span class="stat-label">Members on roster</span></div>
         <div class="stat"><span class="stat-num">${submitted}</span><span class="stat-label">Submitted</span></div>
@@ -721,13 +723,15 @@
             <button class="btn" id="lock">${st.locked ? "Reopen selections" : "Close selections"}</button></div></section>
         <section class="card"><h2>3 · Sort and assign</h2>
           <p class="muted">Seniority vacation is awarded by hire date (1st choice, then 2nd, and so on). Single PTO is then awarded to captains by rank date, engineers by rank date, then firefighters and paramedics by hire date. At most ${R.MAX_PER_DAY} members may be on leave each day. Running this closes selections; it can be run again and replaces earlier results.</p>
-          <button class="btn btn-red btn-lg" id="run" ${members.length ? "" : "disabled"}>Sort and assign</button>
+          <button class="btn btn-red btn-lg" id="run" ${members.length && !st.finalized ? "" : "disabled"}>Sort and assign</button>
+          ${st.finalized ? `<p class="ok">Results are posted and final, so Sort and assign does not run again. Use <a href="/admin/awards">Awards &amp; changes</a> to fill open slots.</p>` : ""}
           ${st.lastRun && res ? `<p class="ran">Last run ${new Date(st.lastRun).toLocaleString()}: <b>${res.awards.length}</b> leave days awarded · <b>${res.svReview.length}</b> SV for chief review · <b>${res.ptoDenied.length}</b> PTO denied</p>` : ""}</section>
         <section class="card"><h2>4 · Results</h2>
           ${res ? `<p><button class="btn btn-primary" id="calendar">Download leave calendar (Excel)</button></p>
             <div class="row"><button class="btn" id="cal-view" aria-expanded="false" aria-controls="cal-area">View leave calendar</button>
               <button class="btn" id="cal-print">Print leave calendar</button></div>
             <p class="muted">Sheets: Leave Calendar (dates in column A, five leave columns), Chief Review – SV, PTO Denied, Awards by Member, SV Declined, No Submission.</p>
+            ${st.finalized ? `<p class="muted">Special instances over the 5 allowed slots are only in the calendar on <a href="/admin/awards">Awards &amp; changes</a>.</p>` : ""}
             <div class="row"><span class="${st.published ? "ok" : ""}">${st.published ? "Members can see their results." : "Results are hidden from members."}</span>
               <button class="btn ${st.published ? "" : "btn-primary"}" id="publish">${st.published ? "Hide results" : "Post results to members"}</button></div>`
             : `<p class="muted">Available after sort and assign has run.</p>`}</section>
@@ -891,7 +895,10 @@
         } catch (e) { alert(e.message || "The calendar could not be printed."); }
         btn.disabled = false;
       };
-      $("#publish").onclick = async () => { await Store.setSetting("published", !st.published); setFlash("ok", st.published ? "Results hidden from members." : "Results are visible to members."); again(); };
+      $("#publish").onclick = async () => {
+        if (Store.mode === "stationinsight" && !st.published && !st.finalized && !(await confirmModal({ title: "Post results to members?", ok: "Post results",
+          body: "<p>Posting makes these awards <b>final</b>: Sort and assign will not run again this period. After that, late requests, shift changes and open days fill only the slots left, on Awards &amp; changes.</p>" }))) return;
+        await Store.setSetting("published", !st.published); setFlash("ok", st.published ? "Results hidden from members." : "Results are visible to members."); again(); };
     }
     const rerunHint = () => (st.lastRun ? " Run sort and assign again to apply this to the results." : "");
     const toBlocked = async () => { await pageAdmin(); const el = $("#blocked"); if (el) el.scrollIntoView(); };

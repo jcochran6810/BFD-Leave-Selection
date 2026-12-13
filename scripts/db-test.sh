@@ -57,3 +57,17 @@ fi
 [ "$("${PSQL[@]}" -At -d ls_stub -c "select prosrc like '%member_staffing_profiles%' from pg_proc where oid = 'leave_selection_private.roster(uuid)'::regprocedure")" = t ] \
   || { echo "✗ a refused 0003 must leave roster() as it was" >&2; exit 1; }
 echo "  Σ 0003: refuses before Station Insight 0404 (no roster rank date), changes and records nothing"
+
+# 0004 refuses (and changes and records nothing) where the department has no time zone to read the deadline in
+"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql -c "alter table public.departments drop column timezone" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
+for m in supabase/migrations/000[123]_*.sql; do "${PSQL[@]}" --single-transaction -d ls_stub -f "$m" >/dev/null; done
+if "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0004_awards_and_changes.sql >/dev/null 2>&1; then
+  echo "✗ 0004 must refuse to run without departments.timezone" >&2; exit 1
+fi
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select count(*) from leave_selection.schema_migrations where version = '0004_awards_and_changes'")" = 0 ] \
+  || { echo "✗ a refused 0004 must not be recorded" >&2; exit 1; }
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select to_regclass('leave_selection.awards') is null and not exists (select 1 from pg_attribute where attrelid = 'leave_selection.settings'::regclass and attname = 'deadline')")" = t ] \
+  || { echo "✗ a refused 0004 must leave the schema as it was" >&2; exit 1; }
+echo "  Σ 0004: refuses without a department time zone, changes and records nothing"

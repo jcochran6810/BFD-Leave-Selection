@@ -10,6 +10,11 @@
 // caller's token claims, so the migrations' functions decide everything.
 // Unlike the real thing: every password is "demo", and tokens are signed with a
 // random key made at start-up (restarting signs everyone out).
+//
+// Leave Selection v2: also stands in for Station Insight's "Send deadline notification"
+// (POST /api/modules/leave-selection/deadline-notice). It NEVER sends an email: it asks the
+// database for the recipients as the signed-in administrator, marks each "sent" (or
+// "no_email" when the roster has no address), records that, and prints counts only.
 import { createServer } from "node:http";
 import { createHmac, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -90,6 +95,38 @@ function signIn({ department, login, password }) {
   return { status: 200, body: tokensFor(id, email) };
 }
 
+// Station Insight's rule for an address a mail server can take (its email-address.ts / 0302).
+const ADDRESS = /^[a-z0-9_%+'-]+(\.[a-z0-9_%+'-]+)*@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
+const deliverable = (raw) => {
+  const a = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return a.length >= 6 && a.length <= 254 && (a.split("@")[0] ?? "").length <= 64 && ADDRESS.test(a);
+};
+
+/** Station Insight's deadline notice, the local way: same checks and answers, no email. */
+function deadlineNotice(body, claims) {
+  const refuse = (status, error) => ({ status, body: { ok: false, error } });
+  if (!claims) return refuse(401, "Sign in again.");
+  const dept = body?.department_id;
+  if (typeof dept !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(dept) || Object.keys(body).length !== 1) {
+    return refuse(400, "That request could not be read.");
+  }
+  const said = (e) => String(e.message ?? "").replace(/^[A-Z0-9]{5}:\s*/, "");
+  const list = rpc("deadline_notice_recipients", { p_department: dept }, claims);
+  if (list.status === 403) return refuse(403, said(list.body) || "You may not do that.");
+  if (list.status !== 200) return refuse(409, said(list.body) || "That cannot be done right now.");
+  const people = Array.isArray(list.body) ? list.body : [];
+  if (!people.length) return { status: 200, body: { ok: true, total: 0, sent: 0, failed: 0, no_email: 0, withheld: 0, recorded: false, message: "Nobody needs a reminder: every eligible member has submitted." } };
+  const results = people.map((p) => ({ firefighter_id: p.firefighter_id, status: deliverable(p.email) ? "sent" : "no_email" }));
+  const rec = rpc("record_deadline_notice", { p_department: dept, p_results: results }, claims);
+  const n = (st) => results.filter((r) => r.status === st).length;
+  // the subject Station Insight would use: Leave Selection says whether the deadline has passed
+  const day = new Date(`${people[0].deadline}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const subject = people[0].deadline_passed === true ? `Leave selection: the deadline was ${day}` : `Select your leave by ${day}`;
+  console.log(`deadline notice (local, no email sent): ${results.length} member(s), ${n("sent")} would be emailed, ${n("no_email")} without an address; subject "${subject}"`);
+  return { status: 200, body: { ok: true, total: results.length, sent: n("sent"), failed: 0, no_email: n("no_email"), withheld: 0, recorded: rec.status === 200,
+    ...(rec.status === 200 ? {} : { warning: "The send finished, but Leave Selection could not record who was reminded." }) } };
+}
+
 const send = (res, status, body, extra = {}) => {
   res.writeHead(status, { "content-type": "application/json", ...extra });
   res.end(JSON.stringify(body));
@@ -105,6 +142,12 @@ createServer(async (req, res) => {
       if (req.method === "OPTIONS") { res.writeHead(204, cors); return res.end(); }
       const r = signIn(await readBody(req));
       return send(res, r.status, r.body, cors);
+    }
+    if (url.pathname === "/api/modules/leave-selection/deadline-notice" && req.method === "POST") {
+      // Leave Selection's server calls this (no Origin); a browser may not.
+      if (req.headers.origin) return send(res, 403, { ok: false, error: "Not allowed from this site." });
+      const r = deadlineNotice(await readBody(req), bearer(req));
+      return send(res, r.status, r.body);
     }
     if (url.pathname === "/auth/v1/user") {
       const c = bearer(req);
