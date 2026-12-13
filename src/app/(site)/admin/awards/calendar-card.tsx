@@ -7,7 +7,7 @@ import { loadExcel, loadRules } from "@/lib/browser-scripts";
 import { calendarTable, ledgerCalendar, OVER_CAP_LABEL } from "@/lib/ledger-calendar";
 import { fmtShort, periodLabel } from "@/lib/dates";
 import type { AdminState } from "@/lib/v2-types";
-import { Message, type Msg } from "../../ui";
+import { Card, Message, type Msg } from "../../ui";
 
 type Table = ReturnType<typeof calendarTable>;
 
@@ -57,8 +57,7 @@ export function CalendarCard({ state }: { state: AdminState }) {
   }, "The calendar could not be printed.");
 
   return (
-    <section className="card" id="calendar" aria-labelledby="calendar-title">
-      <h2 id="calendar-title">Leave Calendar</h2>
+    <Card id="calendar-title" sectionId="calendar" title="Leave Calendar">
       {ready ? (
         <>
           <p className="muted">{s.finalized
@@ -92,6 +91,6 @@ export function CalendarCard({ state }: { state: AdminState }) {
           </div>
         </>
       ) : <p className="muted">Available after Sort and assign has run.</p>}
-    </section>
+    </Card>
   );
 }

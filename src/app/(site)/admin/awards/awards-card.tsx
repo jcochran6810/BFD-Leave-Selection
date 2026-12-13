@@ -10,7 +10,7 @@ import { fmt, when } from "@/lib/dates";
 import { how, STATUS } from "@/lib/v2-labels";
 import { OVER_CAP_LABEL } from "@/lib/ledger-calendar";
 import type { AdminState, LedgerAward } from "@/lib/v2-types";
-import { Message, useAction, useConfirm } from "../../ui";
+import { Card, Message, useAction, useConfirm } from "../../ui";
 
 const PAGE = 100;
 
@@ -133,8 +133,7 @@ export function AwardsCard({ state, canWrite, special }: { state: AdminState; ca
   }
 
   return (
-    <section className="card" aria-labelledby="awards">
-      <h2 id="awards">Awards <span className="pill">{live} awarded</span></h2>
+    <Card id="awards" title={<>Awards <span className="pill">{live} awarded</span></>}>
       <p className="muted">Every leave day this period: from the annual selection, the open-slot rounds, open days members requested, and awards added here. Posted awards are final; only an administrator can remove one, with a reason.</p>
       <AddAward state={state} canWrite={canWrite} special={special} />
 
@@ -184,6 +183,6 @@ export function AwardsCard({ state, canWrite, special }: { state: AdminState; ca
         </nav>
       ) : null}
       {dialog}
-    </section>
+    </Card>
   );
 }

@@ -366,6 +366,79 @@ assert.ok(shown.awarded.length > 0);
 assert.deepEqual(shown.denied.filter((d) => shown.awarded.includes(d)), [], "an awarded day is also listed as not awarded");
 await shot("12-member-after-round");
 step("the moved member sees the new award; the special instance is not labelled for members");
+await signOut();
+
+// 11. every card on the administration pages folds to its heading, and stays folded in this browser
+await signIn("bc-a");
+const toggle = (name) => page.locator(".card-toggle", { hasText: name });
+/** A card's heading button, and whether its body is shown. */
+const cardState = (name) => toggle(name).evaluate((b) => ({
+  expanded: b.getAttribute("aria-expanded"), shown: !document.getElementById(b.getAttribute("aria-controls")).hidden,
+  height: b.closest(".card").getBoundingClientRect().height,
+}));
+const everyCardFolds = () => page.evaluate(() => [...document.querySelectorAll("main .card")]
+  .filter((c) => c.querySelector("h2")).every((c) => c.querySelector(":scope > h2 > button.card-toggle") && c.querySelector(":scope > .card-body")));
+await page.goto(`${SITE}/#/admin`);
+await page.waitForSelector("text=Open the roster in Station Insight");
+assert.ok(await everyCardFolds(), "every Administration card has a heading that folds it");
+assert.equal(await page.locator(".card-toggle").count(), 8, "Roster, Selection period, Sort and assign, Results, Blocked slots, Declined SV, Roster and submissions, Start over");
+assert.deepEqual(await cardState("Blocked slots").then(({ expanded, shown }) => ({ expanded, shown })), { expanded: "true", shown: true }, "every card starts open");
+await toggle("Blocked slots").click();
+assert.equal((await cardState("Blocked slots")).expanded, "false");
+assert.equal((await cardState("Blocked slots")).shown, false);
+await toggle("2 · Selection period").click();                     // in the two-column grid: no longer stretched
+assert.ok((await cardState("2 · Selection period")).height < (await cardState("1 · Roster")).height / 2);
+await page.waitForTimeout(300);                                  // the arrows finish turning
+await shot("13-admin-folded");
+await page.reload();
+await page.waitForSelector(".card-toggle");
+assert.equal((await cardState("Blocked slots")).shown, false, "a folded card stays folded after the page is drawn again");
+assert.equal((await cardState("2 · Selection period")).shown, false);
+assert.equal((await cardState("Declined SV")).shown, true);
+await toggle("Blocked slots").click();
+await toggle("2 · Selection period").click();
+assert.equal((await cardState("Blocked slots")).shown, true);
+// "View leave calendar" opens the calendar card, even after it was folded
+await page.click("#cal-view");
+await toggle("Leave calendar").waitFor();
+await toggle("Leave calendar").click();
+assert.equal((await cardState("Leave calendar")).shown, false);
+await page.click("#cal-view");                                   // Hide
+await page.click("#cal-view");                                   // View again
+await page.locator("#cal-area .cal-table").waitFor();
+assert.equal((await cardState("Leave calendar")).shown, true);
+step("Administration: every card folds to its heading, a folded grid card is short, folds are remembered; View leave calendar always opens it");
+
+await page.goto(`${SITE}/admin/awards`);
+await page.getByRole("heading", { name: "Awards & changes", level: 1 }).waitFor();
+assert.ok(await everyCardFolds(), "every Awards & changes card has a heading that folds it");
+await toggle("Deadline").click();
+assert.equal((await cardState("Deadline")).shown, false);
+await page.reload();
+await toggle("Deadline").waitFor();
+await page.waitForFunction(() => document.querySelector("#deadline > button")?.getAttribute("aria-expanded") === "false");
+assert.equal((await cardState("Deadline")).shown, false, "a folded card stays folded after the page is drawn again");
+await toggle("Deadline").click();
+assert.equal((await cardState("Deadline")).shown, true);
+// folded while its action runs: the action's message opens the card again
+let release;
+const held = new Promise((r) => { release = r; });
+await page.route("**/api/leave", async (route) => { if (route.request().postData()?.includes("setDeadline")) await held; await route.continue(); });
+await page.getByRole("button", { name: "Save deadline" }).click();
+await toggle("Deadline").click();
+assert.equal((await cardState("Deadline")).shown, false);
+release();
+await page.getByText(/^Deadline set to the end of/).first().waitFor();
+assert.equal((await cardState("Deadline")).shown, true, "a message in a folded card opens it");
+await page.unroute("**/api/leave");
+// "Add a special instance" opens the folded Awards card and its form
+await toggle(/^Awards/).click();
+assert.equal((await cardState(/^Awards/)).shown, false);
+await page.getByRole("button", { name: "Add a special instance over the 5 allowed slots" }).first().click();
+assert.equal((await cardState(/^Awards/)).shown, true);
+await page.waitForFunction(() => document.activeElement?.id === "add-member");
+await shot("14-awards-folds");
+step("Awards & changes: every card folds to its heading and stays folded; Add a special instance opens the Awards card");
 
 assert.deepEqual(errors, [], `page errors: ${errors.join("; ")}`);
 await browser.close();

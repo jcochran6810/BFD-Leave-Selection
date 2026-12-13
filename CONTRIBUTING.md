@@ -55,7 +55,8 @@ change, `pnpm check` and `pnpm test:db`, pull request into `main`.
 
 ## Whose files are whose
 - **The original (Patrick's):** `legacy/` (untouched) and `public/` — except
-  `public/js/store-stationinsight.js` and `public/station-insight-logo.png`, which are ours, and
+  `public/js/store-stationinsight.js`, `public/station-insight-logo.png` and `public/card-fold.css`,
+  which are ours, and
   the three reviewed edits in `docs/changes-from-original.patch`. `public/js/rules.js` is never
   edited here: our code calls it as it is.
 - **Ours:** everything else — `src/` (sign-in, `/api/leave`, `/api/notice`, and the v2 pages
@@ -63,7 +64,8 @@ change, `pnpm check` and `pnpm test:db`, pull request into `main`.
   changing it), `supabase/`, `scripts/`, `docs/`, `.github/`.
 - New features go in our files (a migration, a page under `src/app`, a helper in `src/lib`), not
   in `public/`. The only v2 edits to the original are links to the new pages, Sort and assign
-  switched off once results are final, and the confirmation before the first posting.
+  switched off once results are final, the confirmation before the first posting, and the cards
+  that fold to their heading on the Administration page (`public/card-fold.css`).
 - Every request a page sends is on the allowlist in `src/lib/leave-protocol.ts`;
   `src/lib/leave-protocol.test.ts` fails when a page uses a request the server does not accept, or
   the server accepts one no page uses.

@@ -65,5 +65,5 @@ export async function proxy(request: NextRequest) {
 
 // Static files of the original site (scripts, styles, logos, Excel library) are public.
 export const config = {
-  matcher: ["/((?!_next/|js/|vendor/|style\\.css|logo\\.png|station-insight-logo\\.png|favicon\\.ico).*)"],
+  matcher: ["/((?!_next/|js/|vendor/|style\\.css|card-fold\\.css|logo\\.png|station-insight-logo\\.png|favicon\\.ico).*)"],
 };
