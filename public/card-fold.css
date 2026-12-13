@@ -1,0 +1,12 @@
+/* Cards that fold to their heading, on the Administration page (public/js/app.js) and on
+   Awards & changes (src/app/(site)/ui.tsx Card). The heading is a button; the arrow points
+   up when the card is open (click to fold it) and down when it is folded (click to open it).
+   Added for Station Insight; public/style.css stays the original. */
+.card-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.card-toggle::after { content: ""; flex: none; margin: 0 4px 0 auto; width: 9px; height: 9px; border: solid var(--muted); border-width: 0 3px 3px 0; transform: translateY(3px) rotate(-135deg); transition: transform .15s; }
+.card.is-folded .card-toggle::after { transform: translateY(-2px) rotate(45deg); }
+.card-toggle:hover::after { border-color: var(--brand-blue); }
+.card-toggle:focus-visible { outline: 3px solid var(--brand-blue); outline-offset: 4px; border-radius: 4px; }
+.card.is-folded > h2 { margin-bottom: 0; }
+.grid2 > .card.is-folded { align-self: start; }   /* a folded card does not stretch to its neighbour's height */
+@media print { .card-toggle::after { display: none; } }

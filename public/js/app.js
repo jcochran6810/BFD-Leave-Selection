@@ -622,6 +622,37 @@
   let flash = null;
   const setFlash = (kind, text, where = "top") => { flash = { kind, text, where }; };
 
+  // Station Insight: every card on this page folds to its heading (card-fold.css). Which cards
+  // are folded is kept in this browser; every card starts open, and a card showing a message is
+  // shown open. The heading's own words name the card.
+  const FOLDED = "ls.folded.admin";
+  let foldedMemory = null, foldSeq = 0;   // foldedMemory: used once this browser will not keep it
+  const readFolded = () => {
+    let v = foldedMemory;
+    if (v === null) try { v = localStorage.getItem(FOLDED); } catch { v = null; }
+    try { const a = JSON.parse(v || "[]"); return new Set(Array.isArray(a) ? a.filter((x) => typeof x === "string") : []); } catch { return new Set(); }
+  };
+  const saveFolded = (key, fold) => {
+    const keys = readFolded();
+    if (fold) keys.add(key); else keys.delete(key);
+    const json = JSON.stringify([...keys]);
+    try { localStorage.setItem(FOLDED, json); } catch { foldedMemory = json; }
+  };
+  function foldCard(card, open) {
+    const h2 = card.firstElementChild;
+    if (!h2 || h2.tagName !== "H2" || $(".card-toggle", h2)) return;
+    const key = [...h2.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim();
+    const btn = document.createElement("button"), body = document.createElement("div");
+    btn.type = "button"; btn.className = "card-toggle"; btn.append(...h2.childNodes); h2.append(btn);
+    body.className = "card-body"; body.id = `card-body-${++foldSeq}`; btn.setAttribute("aria-controls", body.id);
+    while (h2.nextSibling) body.append(h2.nextSibling);
+    card.append(body);
+    const show = (fold) => { body.hidden = fold; card.classList.toggle("is-folded", fold); btn.setAttribute("aria-expanded", String(!fold)); };
+    if (open) saveFolded(key, false);
+    show(readFolded().has(key) && !$(".alert", body));
+    btn.onclick = () => { const fold = !body.hidden; saveFolded(key, fold); show(fold); };
+  }
+
   function adminLogin(note) {
     if (Store.mode === "stationinsight") {
       main.innerHTML = `<section class="hero"><h1>Administration</h1></section>
@@ -772,6 +803,7 @@
       <section class="card danger"><h2>Start over</h2>
         <div class="row"><span>Delete every member's selections and all results. Type <b>CLEAR</b> to confirm.</span>
           <input class="input input-sm" id="confirm-clear" autocomplete="off"><button class="btn btn-danger" id="clear">Delete selections</button></div></section>`;
+    $$(".card", main).forEach((c) => foldCard(c));
 
     const again = () => { pageAdmin(); window.scrollTo(0, 0); };
     $("#signout").onclick = async () => { await Store.adminLogout(); location.hash = "#/"; };
@@ -861,6 +893,7 @@
           area.innerHTML = `<h2>Leave calendar <span class="muted small">${fmtShort(period.start)} – ${fmtShort(period.end)}</span></h2>
             <p class="muted">The same as the Leave Calendar sheet in the Excel download. Gray cells are blocked slots; shaded rows are B-Battalion days.</p>
             <div class="table-wrap">${await calendarTable()}</div>`;
+          foldCard(area, true);
           area.hidden = false; btn.textContent = "Hide leave calendar"; btn.setAttribute("aria-expanded", "true");
           area.scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (e) { area.innerHTML = alertBox("error", esc(e.message || "The calendar could not be built.")); area.hidden = false; }

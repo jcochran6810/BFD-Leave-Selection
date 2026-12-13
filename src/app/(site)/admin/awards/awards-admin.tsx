@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- "/" is the original site (public/index.html, served by src/app/route.ts): a full page load on purpose */
 // Awards & changes: the cards, in the order a chief uses them over a year.
 import { useState } from "react";
+import { AWARDS_FOLDS, Card, setFolded } from "../../ui";
 import { fmt, when } from "@/lib/dates";
 import type { AdminState } from "@/lib/v2-types";
 import { DeadlineCard } from "./deadline-card";
@@ -37,18 +38,17 @@ export function AwardsAdmin({ state, canWrite }: { state: AdminState; canWrite: 
       {s.finalized ? (
         <>
           <RoundCard state={state} canWrite={canWrite} />
-          <ShiftChangesCard state={state} canWrite={canWrite} onSpecial={(badge) => setSpecial({ badge, n: (special?.n ?? 0) + 1 })} />
+          <ShiftChangesCard state={state} canWrite={canWrite} onSpecial={(badge) => { setFolded(AWARDS_FOLDS, "awards", false); setSpecial({ badge, n: (special?.n ?? 0) + 1 }); }} />
           <AwardsCard state={state} canWrite={canWrite} special={special} />
           <ReleasedCard state={state} />
         </>
       ) : (
-        <section className="card">
-          <h2>After results are posted</h2>
+        <Card id="after-results" title="After results are posted">
           <p>The open-slot round, shift changes and the awards list open here once results are posted to members on the <a href="/#/admin">Administration</a> page. Posting the first time makes the awards final.</p>
           {state.lateSubmissions && Object.keys(state.lateSubmissions).length ? (
             <p><b>{Object.keys(state.lateSubmissions).length}</b> selection(s) came in after the deadline. Sort and assign leaves them out; they are assigned in the open-slot round after results are posted, only into the slots left.</p>
           ) : null}
-        </section>
+        </Card>
       )}
 
       <CalendarCard state={state} />
@@ -59,8 +59,7 @@ export function AwardsAdmin({ state, canWrite }: { state: AdminState; canWrite: 
 function ReleasedCard({ state }: { state: AdminState }) {
   const tz = state.settings.timezone;
   return (
-    <section className="card" aria-labelledby="released">
-      <h2 id="released">Released slots <span className="pill">{state.released.length}</span></h2>
+    <Card id="released" title={<>Released slots <span className="pill">{state.released.length}</span></>}>
       <p className="muted">Days given up when a shift-change release was approved. Each is available again: in the next open-slot round, as an open day members can request, or added here by hand.</p>
       {state.released.length ? (
         <div className="table-wrap"><table className="table">
@@ -75,6 +74,6 @@ function ReleasedCard({ state }: { state: AdminState }) {
           ))}</tbody>
         </table></div>
       ) : <p className="muted">No slots have been released.</p>}
-    </section>
+    </Card>
   );
 }

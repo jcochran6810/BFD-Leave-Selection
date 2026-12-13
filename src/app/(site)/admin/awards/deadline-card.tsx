@@ -8,7 +8,7 @@ import { leave, sendNotice } from "@/lib/leave-client";
 import { fmt, longDate, when } from "@/lib/dates";
 import { deadlinePassedNow, noticeSubject } from "@/lib/notice-wording";
 import type { AdminState } from "@/lib/v2-types";
-import { Message, plural, useAction, useConfirm } from "../../ui";
+import { Card, Message, plural, useAction, useConfirm } from "../../ui";
 
 export function DeadlineCard({ state, canWrite }: { state: AdminState; canWrite: boolean }) {
   const s = state.settings;
@@ -81,8 +81,7 @@ export function DeadlineCard({ state, canWrite }: { state: AdminState; canWrite:
   }
 
   return (
-    <section className="card" aria-labelledby="deadline">
-      <h2 id="deadline">Deadline</h2>
+    <Card id="deadline" title="Deadline">
       <p className="muted">Until the end of the deadline day ({s.timezone.replace(/_/g, " ")} time), members save and change their selections as usual. After it, a saved selection can no longer be changed, and a member who has none can still submit: that request is <b>late</b>. Sort and assign uses only the selections that were on time; late ones are assigned in the open-slot round, after results are posted, only into the slots left.</p>
       <form className="form-row" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <label className="field"><span>Deadline (last day to select)</span>
@@ -139,6 +138,6 @@ export function DeadlineCard({ state, canWrite }: { state: AdminState; canWrite:
         </>
       ) : null}
       {dialog}
-    </section>
+    </Card>
   );
 }

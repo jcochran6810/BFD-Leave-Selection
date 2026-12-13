@@ -8,11 +8,13 @@ proves `legacy/` matches its manifest and `public/` matches the original byte fo
 - `public/js/store-stationinsight.js` — a third backend beside the original "local" (demo) and
   "sheets" (Google Sheet) backends, with the same functions, so the rest of the site is unchanged.
 - `public/station-insight-logo.png` — for the sign-in page.
+- `public/card-fold.css` — the look of a card that folds to its heading (arrow, folded card),
+  shared by the Administration page and Awards & changes.
 
 ## Edited files (exact diff: `changes-from-original.patch`)
 | File | Change | Why |
 |---|---|---|
-| `index.html` | +2 lines: a boot data slot, and the new backend's script tag | Signed-in person + Station Insight address |
+| `index.html` | +3 lines: a boot data slot, the new backend's script tag, and `card-fold.css` | Signed-in person + Station Insight address; folding cards |
 | `js/config.js` | `backend: "stationinsight"` (+2 comment lines) | Use Station Insight instead of the Google Sheet |
 | `js/app.js` | Badge box starts with the member's own badge | Members sign in, so the site knows who they are |
 |  | Admin page: no password form; explains who administers | Admin rights come from the roster, not a password |
@@ -23,6 +25,7 @@ proves `legacy/` matches its manifest and `public/` matches the original byte fo
 |  | Leave Selection v2: once results are posted, **Sort and assign** is disabled with "Results are posted and final…" and a link to Awards & changes; the first **Post results to members** asks to confirm that posting makes the awards final | Posted awards are final (decision V1); the database refuses a new run anyway |
 |  | Leave Selection v2: once results are posted, one sentence under the calendar buttons says the special instances over the 5 allowed slots are only in the calendar on Awards & changes | That calendar is built from the original rules, which show at most 5 a day |
 |  | Leave Selection v2: My results reads seniority vacation by its code, so an SV award an administrator adds by hand shows as "Seniority vacation awarded." (not "referred to the Chief", and not under Single PTO) | Hand-added SV has no choice number |
+|  | Every card on the Administration page folds to its heading (click the heading; the arrow shows which way). Which cards are folded is kept in this browser; every card starts open, a card showing a message is shown open, and "View leave calendar" always opens the calendar card | Admins asked for a shorter page they can fold |
 
 ## Behaviour that moved to the database (same results as the original)
 | Original (Google Sheet / Apps Script) | Now |

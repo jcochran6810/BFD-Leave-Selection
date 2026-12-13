@@ -14,7 +14,7 @@ import { leave } from "@/lib/leave-client";
 import { fmt, fmtShort, when } from "@/lib/dates";
 import type { AdminState } from "@/lib/v2-types";
 import { forMember } from "@/lib/v2-labels";
-import { Message, plural, useAction, useConfirm, type Msg } from "../../ui";
+import { Card, Message, plural, useAction, useConfirm, type Msg } from "../../ui";
 
 type Change = AdminState["shiftChanges"][number];
 type Action = ReturnType<typeof useAction>;
@@ -93,8 +93,7 @@ export function ShiftChangesCard({ state, canWrite, onSpecial }: { state: AdminS
   const memberOnRoster = (badge: string) => !!state.memberIds[badge];
   const action = useAction();
   return (
-    <section className="card" aria-labelledby="shift-changes">
-      <h2 id="shift-changes">Shift changes <span className={`pill ${state.shiftChanges.length ? "pill-warn" : ""}`}>{state.shiftChanges.length}</span></h2>
+    <Card id="shift-changes" title={<>Shift changes <span className={`pill ${state.shiftChanges.length ? "pill-warn" : ""}`}>{state.shiftChanges.length}</span></>}>
       <p className="muted">Members whose roster shift in Station Insight no longer matches the battalion of their awarded days. Approving the release frees those days from the effective date on; the member can then make a new selection. Keeping the awards changes nothing.</p>
       <Message msg={action.msg} />
       {state.shiftChanges.length ? (
@@ -130,6 +129,6 @@ export function ShiftChangesCard({ state, canWrite, onSpecial }: { state: AdminS
           </table></div>
         </>
       ) : null}
-    </section>
+    </Card>
   );
 }

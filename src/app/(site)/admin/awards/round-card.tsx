@@ -10,7 +10,7 @@ import { loadRules } from "@/lib/browser-scripts";
 import { planRound, type RoundPlan } from "@/lib/round";
 import { fmt, when } from "@/lib/dates";
 import type { AdminState, PendingLate, PendingReselection } from "@/lib/v2-types";
-import { Message, plural, useAction, useConfirm } from "../../ui";
+import { Card, Message, plural, useAction, useConfirm } from "../../ui";
 
 const KIND = { reassign: "New selections after a shift change", late: "Late requests" } as const;
 
@@ -65,8 +65,7 @@ export function RoundCard({ state, canWrite }: { state: AdminState; canWrite: bo
   }
 
   return (
-    <section className="card" aria-labelledby="round">
-      <h2 id="round">Open-slot round</h2>
+    <Card id="round" title="Open-slot round">
       <p className="muted">Fills only the slots left after the posted awards, with the same rules as Sort and assign (seniority, 5 per day, blocked days, duty days). Results stay final: nothing already awarded is moved. Run it whenever requests are waiting; you can run it more than once a year.</p>
 
       <h3>1. New selections after a shift change <span className="pill">{g1.length}</span></h3>
@@ -124,6 +123,6 @@ export function RoundCard({ state, canWrite }: { state: AdminState; canWrite: bo
         </details>
       ) : null}
       {dialog}
-    </section>
+    </Card>
   );
 }
