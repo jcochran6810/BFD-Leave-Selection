@@ -14,7 +14,7 @@ import { join, relative } from "node:path";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const write = process.argv.includes("--write");
-const ADDED = new Set(["js/store-stationinsight.js", "station-insight-logo.png", "card-fold.css"]);
+const ADDED = new Set(["js/store-stationinsight.js", "station-insight-logo.png", "card-fold.css"]);   // keep in step with scripts/sync-original.mjs
 const EDITED = ["index.html", "js/config.js", "js/app.js"];
 const PATCH = join(ROOT, "docs/changes-from-original.patch");
 const MANIFEST = join(ROOT, "legacy/MANIFEST.sha256");

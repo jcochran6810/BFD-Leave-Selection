@@ -59,6 +59,7 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
   body.printing-calendar > *:not(#main) { display: none !important; }
   body.printing-calendar #main > *:not(#calendar) { display: none !important; }
   body.printing-calendar #calendar > *:not(.card-body) { display: none !important; }
+  body.printing-calendar #calendar > .card-body { display: block !important; }   /* even if folded while it was built */
   body.printing-calendar #calendar > .card-body > *:not(.calendar-print) { display: none !important; }
   body.printing-calendar .print-only { display: block; }
   body.printing-calendar .card { border: 0; box-shadow: none; padding: 0; margin: 0; }

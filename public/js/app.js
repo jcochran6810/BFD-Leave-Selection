@@ -636,7 +636,7 @@
     const keys = readFolded();
     if (fold) keys.add(key); else keys.delete(key);
     const json = JSON.stringify([...keys]);
-    try { localStorage.setItem(FOLDED, json); } catch { foldedMemory = json; }
+    try { localStorage.setItem(FOLDED, json); foldedMemory = null; } catch { foldedMemory = json; }
   };
   function foldCard(card, open) {
     const h2 = card.firstElementChild;

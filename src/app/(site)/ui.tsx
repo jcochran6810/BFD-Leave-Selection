@@ -3,7 +3,7 @@
 // action runner (busy state, plain-sentence errors, reload of the page's data afterwards)
 // and the original site's "are you sure?" dialog as a native <dialog> (focus stays inside,
 // Esc cancels).
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 export type Msg = { kind: "ok" | "error"; text: string } | null;
@@ -14,6 +14,11 @@ export type Msg = { kind: "ok" | "error"; text: string } | null;
  * where it stays when the page reads its data again: outside a list row the action can remove.
  */
 export function Message({ msg }: { msg: Msg }) {
+  // a message in a folded card opens the card, so it is seen and announced
+  const card = useContext(CardFold);
+  useEffect(() => {
+    if (msg && card) setFolded(card.store, card.id, false);
+  }, [msg, card]);
   return (
     <>
       <div role="status" aria-live="polite">{msg?.kind === "ok" ? <div className="alert alert-ok">{msg.text}</div> : null}</div>
@@ -101,9 +106,11 @@ export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n 
 // ---------------------------------------------------------------------------------------
 // Cards that fold to their heading (public/card-fold.css, the same as the Administration
 // page). Which cards are folded is kept in this browser, per page; every card starts open,
-// and on the server it is drawn open. A folded card's body is hidden, so its controls also
+// on the server it is drawn open, and a message in a folded card opens it. A folded card's body is hidden, so its controls also
 // leave the tab order.
 const foldListeners = new Set<() => void>();
+/** The card a Message is in: a message opens its card. */
+const CardFold = createContext<{ store: string; id: string } | null>(null);
 const foldMemory = new Map<string, string>();   // a page whose folds this browser will not keep
 
 function readFolds(store: string): string {
@@ -132,7 +139,7 @@ export function setFolded(store: string, key: string, fold: boolean) {
   const keys = new Set(foldedKeys(readFolds(store)));
   if (fold) keys.add(key); else keys.delete(key);
   const json = JSON.stringify([...keys]);
-  try { window.localStorage.setItem(store, json); } catch { foldMemory.set(store, json); }
+  try { window.localStorage.setItem(store, json); foldMemory.delete(store); } catch { foldMemory.set(store, json); }
   foldListeners.forEach((f) => f());
 }
 
@@ -148,13 +155,14 @@ export function Card({ id, title, children, className, sectionId, store = AWARDS
 }) {
   const raw = useSyncExternalStore(subscribeFolds, () => readFolds(store), () => "[]");
   const folded = foldedKeys(raw).includes(id);
+  const fold = useMemo(() => ({ store, id }), [store, id]);
   return (
     <section id={sectionId} className={["card", className, folded ? "is-folded" : ""].filter(Boolean).join(" ")} aria-labelledby={id}>
       <h2 id={id}>
         <button type="button" className="card-toggle" aria-expanded={!folded} aria-controls={`${id}-body`}
                 onClick={() => setFolded(store, id, !folded)}>{title}</button>
       </h2>
-      <div className="card-body" id={`${id}-body`} hidden={folded}>{children}</div>
+      <div className="card-body" id={`${id}-body`} hidden={folded}><CardFold.Provider value={fold}>{children}</CardFold.Provider></div>
     </section>
   );
 }

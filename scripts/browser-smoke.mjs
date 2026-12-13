@@ -388,6 +388,7 @@ assert.equal((await cardState("Blocked slots")).expanded, "false");
 assert.equal((await cardState("Blocked slots")).shown, false);
 await toggle("2 · Selection period").click();                     // in the two-column grid: no longer stretched
 assert.ok((await cardState("2 · Selection period")).height < (await cardState("1 · Roster")).height / 2);
+await page.waitForTimeout(300);                                  // the arrows finish turning
 await shot("13-admin-folded");
 await page.reload();
 await page.waitForSelector(".card-toggle");
@@ -419,6 +420,17 @@ await page.waitForFunction(() => document.querySelector("#deadline > button")?.g
 assert.equal((await cardState("Deadline")).shown, false, "a folded card stays folded after the page is drawn again");
 await toggle("Deadline").click();
 assert.equal((await cardState("Deadline")).shown, true);
+// folded while its action runs: the action's message opens the card again
+let release;
+const held = new Promise((r) => { release = r; });
+await page.route("**/api/leave", async (route) => { if (route.request().postData()?.includes("setDeadline")) await held; await route.continue(); });
+await page.getByRole("button", { name: "Save deadline" }).click();
+await toggle("Deadline").click();
+assert.equal((await cardState("Deadline")).shown, false);
+release();
+await page.getByText(/^Deadline set to the end of/).first().waitFor();
+assert.equal((await cardState("Deadline")).shown, true, "a message in a folded card opens it");
+await page.unroute("**/api/leave");
 // "Add a special instance" opens the folded Awards card and its form
 await toggle(/^Awards/).click();
 assert.equal((await cardState(/^Awards/)).shown, false);
