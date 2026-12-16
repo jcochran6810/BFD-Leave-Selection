@@ -1,4 +1,5 @@
-/* Cards that fold to their heading, on the Administration page (public/js/app.js) and on
+/* Station Insight additions shared by the original page and the v2 pages. First: cards that fold
+   to their heading, on the Administration page (public/js/app.js) and on
    Awards & changes (src/app/(site)/ui.tsx Card). The heading is a button; the arrow points
    up when the card is open (click to fold it) and down when it is folded (click to open it).
    Added for Station Insight; public/style.css stays the original. */
@@ -10,3 +11,16 @@
 .card.is-folded > h2 { margin-bottom: 0; }
 .grid2 > .card.is-folded { align-self: start; }   /* a folded card does not stretch to its neighbour's height */
 @media print { .card-toggle::after { display: none; } }
+
+/* The leave calendar, viewed or printed (Administration: public/js/app.js calendarTable, which
+   shades a B-Battalion row on the row itself; Awards & changes: tr.b-day). Only B-Battalion
+   days are shaded, as in the Excel sheet. The original table's striping (style.css, every
+   other row) painted over the shading on half of the B-Battalion days. The table itself is white,
+   so the cells left clear stay white on paper too, even with background graphics printed (the
+   Administration page prints the table straight on the grey page). */
+.table.cal-table { background: #fff; }
+.table.cal-table tbody tr:nth-child(n) td,
+.table.cal-table tbody tr:nth-child(n) th { background: transparent; }
+.table.cal-table tbody tr.b-day:nth-child(n) td,
+.table.cal-table tbody tr.b-day:nth-child(n) th { background: #f2f2f2; }
+.table.cal-table, .table.cal-table tr, .table.cal-table th, .table.cal-table td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
