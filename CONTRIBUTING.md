@@ -65,7 +65,8 @@ change, `pnpm check` and `pnpm test:db`, pull request into `main`.
 - New features go in our files (a migration, a page under `src/app`, a helper in `src/lib`), not
   in `public/`. The only v2 edits to the original are links to the new pages, Sort and assign
   switched off once results are final, the confirmation before the first posting, and the cards
-  that fold to their heading on the Administration page (`public/card-fold.css`).
+  that fold to their heading on the Administration page (`public/card-fold.css`, which also keeps
+  the leave calendar's B-Battalion shading from being striped over).
 - Every request a page sends is on the allowlist in `src/lib/leave-protocol.ts`;
   `src/lib/leave-protocol.test.ts` fails when a page uses a request the server does not accept, or
   the server accepts one no page uses.

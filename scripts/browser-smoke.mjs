@@ -33,6 +33,44 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("dialog", (d) => d.accept());   // the original site's native confirm() (Sort and assign)
 const shot = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
 const step = (s) => console.log("ok -", s);
+// The leave calendar's shading as drawn: every B-Battalion day shaded #f2f2f2 and no other day
+// (the original table's every-other-row striping used to paint over half of the B days), while
+// blocked slots stay dark gray and an over-the-cap cell stays orange, as in the Excel sheet. The
+// table is white underneath, so a clear day prints white even on the Administration page's grey.
+const calendarShading = (table) => table.evaluate((t) => {
+  const clear = (c) => c === "rgba(0, 0, 0, 0)" || c === "transparent";
+  const wrong = [];
+  let bDays = 0, otherDays = 0, blocked = 0;
+  for (const tr of t.tBodies[0].rows) {
+    const cells = [...tr.cells];
+    const onDuty = cells.map((c) => c.textContent.trim()).find((x) => /^[ABC]-Battalion$/.test(x));
+    const isB = onDuty?.startsWith("B");
+    if (isB) bDays += 1; else otherDays += 1;
+    const off = cells.map((c) => {
+      const own = getComputedStyle(c).backgroundColor, shown = clear(own) ? getComputedStyle(tr).backgroundColor : own;
+      const isBlocked = c.classList.contains("blocked-cell") || c.textContent.startsWith("BLOCKED");
+      if (isBlocked) blocked += 1;
+      const ok = isBlocked ? shown === "rgb(127, 127, 127)"
+        : c.classList.contains("over") ? shown === "rgb(253, 233, 217)"
+          : isB ? shown === "rgb(242, 242, 242)" : clear(shown);
+      return ok ? null : `${c.textContent.trim() || "(empty)"} ${shown}`;
+    }).filter(Boolean);
+    if (off.length) wrong.push(`${cells[0].textContent.trim()} (${onDuty}): ${off[0]}`);
+  }
+  return { white: getComputedStyle(t).backgroundColor === "rgb(255, 255, 255)", bDays: bDays > 0, otherDays: otherDays > 0, blocked: blocked > 0, wrong: wrong.length ? [`${wrong.length} days`, ...wrong.slice(0, 3)] : [] };
+});
+const SHADED = { white: true, bDays: true, otherDays: true, blocked: true, wrong: [] };
+// The same, as printed by the page's own Print button (window.print is stubbed; print media emulated).
+const printedShading = async (click, table, done) => {
+  await page.evaluate(() => { window.__print = window.print; window.print = () => {}; });
+  await click();
+  await page.emulateMedia({ media: "print" });
+  try { return await calendarShading(table); } finally {
+    await page.emulateMedia({ media: "screen" });
+    await page.evaluate(() => { window.print = window.__print; });
+    await done();
+  }
+};
 
 async function signIn(login) {
   await page.goto(`${SITE}/`);
@@ -334,6 +372,11 @@ await cal.waitFor();
 assert.match(await cal.locator("thead").textContent(), /Over the 5 allowed slots/);
 const overCell = cal.locator("td.over", { hasText: moverName.split(" ").at(-1) });
 assert.equal(await overCell.count(), 1);
+assert.deepEqual(await calendarShading(cal), SHADED, "Awards & changes: only B-Battalion days are shaded, every one of them");
+assert.deepEqual(await printedShading(
+  async () => { await page.getByRole("button", { name: "Print leave calendar" }).click(); await page.waitForFunction(() => document.body.classList.contains("printing-calendar")); },
+  cal, () => page.evaluate(() => window.dispatchEvent(new Event("afterprint")))), SHADED, "Awards & changes, printed: the same shading");
+assert.equal(await page.evaluate(() => document.body.classList.contains("printing-calendar")), false);
 await shot("11-calendar");
 const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download leave calendar (Excel)" }).click()]);
 assert.match(download.suggestedFilename(), /^BFD_Leave_Calendar_.*\.xlsx$/);
@@ -407,6 +450,10 @@ await page.click("#cal-view");                                   // Hide
 await page.click("#cal-view");                                   // View again
 await page.locator("#cal-area .cal-table").waitFor();
 assert.equal((await cardState("Leave calendar")).shown, true);
+assert.deepEqual(await calendarShading(page.locator("#cal-area .cal-table")), SHADED, "Administration: only B-Battalion days are shaded, every one of them");
+assert.deepEqual(await printedShading(
+  async () => { await page.click("#cal-print"); await page.locator("#cal-print-area .cal-table").waitFor({ state: "attached" }); },
+  page.locator("#cal-print-area .cal-table"), async () => {}), SHADED, "Administration, printed: the same shading");
 step("Administration: every card folds to its heading, a folded grid card is short, folds are remembered; View leave calendar always opens it");
 
 await page.goto(`${SITE}/admin/awards`);

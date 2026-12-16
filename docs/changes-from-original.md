@@ -9,7 +9,9 @@ proves `legacy/` matches its manifest and `public/` matches the original byte fo
   "sheets" (Google Sheet) backends, with the same functions, so the rest of the site is unchanged.
 - `public/station-insight-logo.png` — for the sign-in page.
 - `public/card-fold.css` — the look of a card that folds to its heading (arrow, folded card),
-  shared by the Administration page and Awards & changes.
+  shared by the Administration page and Awards & changes; and the leave calendar's shading on
+  both pages, viewed or printed: every B-Battalion day shaded, no other day (as in the Excel
+  sheet). Without it, `style.css`'s every-other-row striping painted over half of the B days.
 
 ## Edited files (exact diff: `changes-from-original.patch`)
 | File | Change | Why |
