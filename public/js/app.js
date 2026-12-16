@@ -657,6 +657,7 @@
   // the members they count (the roster, who has submitted, who has not yet), right under the numbers.
   // A selection saved after the deadline (Station Insight only) is not in Submitted, as in the original
   // count: that member's row says "Submitted <date>, after the deadline" (roster and Not yet submitted).
+  // Each list has a Find box and sorts by any column, as the Station Insight roster does (js/sortable-table.js).
   function statLists(members, subs, period, late = {}) {
     const stats = $(".stats", main);
     if (!stats) return;
@@ -668,33 +669,56 @@
     const place = new Map(members.map((m, i) => [m, i + 1]));
     const lateOf = (m) => (subs[m.badge] ? null : late[m.badge] || null), nLateAll = members.filter(lateOf).length;
     const latePill = (l) => `<span class="pill">Submitted ${new Date(l.submittedAt).toLocaleDateString()}, after the deadline</span>`;
+    const S = window.SISortable;
+    // What Find looks in: the name either way round, the badge, the rank and the battalion.
+    const findOf = (m) => [`${m.first} ${m.last}`, `${m.last}, ${m.first}`, `${m.last} ${m.first}`, m.badge, m.rank, `${m.battalion}-Battalion`].join("|");
     const panel = document.createElement("section");
     panel.className = "card stat-list"; panel.id = "stat-list"; panel.hidden = true;
     stats.after(panel);
     const buttons = [];
+    let sorter = null;
     const show = (key) => {
+      if (sorter) { sorter.close(); sorter = null; }
       buttons.forEach(([k, b]) => b.setAttribute("aria-expanded", String(k === key)));
       panel.hidden = !key;
       if (!key) { panel.replaceChildren(); return; }
       const who = lists.get(key), waiting = key === "Not yet submitted", nLate = who.filter(lateOf).length;
       const batt = [...new Set(members.map((m) => m.battalion))].sort().map((b) => `${esc(b)}-Battalion ${who.filter((m) => m.battalion === b).length}`).join(" · ");
-      const cols = ["#", "Name", "Badge", "Batt.", "Rank", ...(waiting ? ["SV to rank"] : ["Submitted", "SV", "PTO days"])];
+      const cols = ["#", "Name", "Badge", "Batt.", "Rank", "Hire date", "Rank date", ...(waiting ? ["SV to rank"] : ["Submitted", "SV", "PTO days"])];
       const row = (m) => {
         const s = subs[m.badge], l = lateOf(m), x = s || l, need = R.svChoicesRequired(m, period);
+        const rankSet = !(R.rankGroup(m.rank) !== 2 && m.rank_date === m.hire_date);   // as rankDateText: "Not set" sorts as blank
         const sv = x ? (x.svDeclined ? '<span class="pill pill-err">Declined</span>' : `${x.sv.length} of ${need}`) : `<span class="muted">${need} to rank</span>`;
-        return `<tr><td>${place.get(m)}</td><td>${esc(m.last)}, ${esc(m.first)}</td><td>${esc(m.badge)}</td><td>${esc(m.battalion)}</td><td>${esc(m.rank)}</td>
+        return `<tr data-order="${place.get(m)}" data-find="${esc(findOf(m))}"><td>${place.get(m)}</td><td>${esc(m.last)}, ${esc(m.first)}</td><td>${esc(m.badge)}</td><td>${esc(m.battalion)}</td><td>${esc(m.rank)}</td>
+          <td data-sort="${esc(m.hire_date)}">${fmtShort(m.hire_date)}</td><td data-sort="${rankSet ? esc(m.rank_date) : ""}">${rankDateText(m)}</td>
           ${waiting ? `<td>${l ? latePill(l) : need}</td>`
-            : `<td>${s ? `<span class="pill pill-ok">${new Date(s.submittedAt).toLocaleDateString()}</span>` : l ? latePill(l) : '<span class="pill">—</span>'}</td><td>${sv}</td><td>${x ? x.pto.length : ""}</td>`}</tr>`;
+            : `<td data-sort="${esc(x ? x.submittedAt : "")}">${s ? `<span class="pill pill-ok">${new Date(s.submittedAt).toLocaleDateString()}</span>` : l ? latePill(l) : '<span class="pill">—</span>'}</td><td>${sv}</td><td>${x ? x.pto.length : ""}</td>`}</tr>`;
       };
       panel.innerHTML = `<div class="stat-list-head"><h2 id="stat-list-title">${esc(key)} <span class="pill">${who.length}</span></h2>
         <button type="button" class="btn btn-ghost" data-close>Close</button></div>
-        ${who.length ? `<p class="muted small">${batt}. In seniority order, numbered as in Roster and submissions.</p>
+        ${who.length ? `<p class="muted small">${batt}. In seniority order, numbered as in Roster and submissions.${S ? " Click a column's name to sort by it." : ""}</p>
           ${nLate ? `<p class="small"><b>${nLate}</b> of them submitted after the deadline, so they are not counted as Submitted (see Awards &amp; changes).</p>` : ""}
-          <div class="table-wrap"><table class="table"><thead><tr>${cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${who.map(row).join("")}</tbody></table></div>`
+          ${S ? `<div class="si-find"><label class="label" for="stat-find">Find</label>
+            <input class="input" id="stat-find" type="search" placeholder="Name, badge, rank, battalion…" autocomplete="off">
+            <span class="muted small" id="stat-find-count" aria-live="polite">${who.length} of ${who.length}</span></div>` : ""}
+          <div class="table-wrap"><table class="table"><thead><tr>${cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${who.map(row).join("")}</tbody></table></div>
+          <p class="muted" id="stat-find-none" hidden></p>`
           : `<p class="muted">${!members.length ? "No roster loaded yet." : key !== "Submitted" ? "Everyone has submitted."
             : nLateAll ? `No one submitted before the deadline; ${nLateAll} submitted after it (see Not yet submitted).` : "No one has submitted yet."}</p>`}`;
       panel.setAttribute("aria-labelledby", "stat-list-title");
       $("[data-close]", panel).onclick = () => { show(null); buttons.find(([k]) => k === key)[1].focus(); };
+      const box = $(".table-wrap", panel), find = $("#stat-find", panel);
+      if (S && box) {
+        sorter = S.sortable(box, key);
+        const table = $("table", box), count = $("#stat-find-count", panel), none = $("#stat-find-none", panel);
+        find.oninput = () => {
+          const n = S.findRows(table, find.value);
+          count.textContent = `${n} of ${who.length}`;
+          none.hidden = n > 0;
+          none.textContent = `No members match “${find.value.trim()}”. Try part of a name, a badge or a rank.`;
+        };
+        find.onkeydown = (e) => { if (e.key === "Enter") e.preventDefault(); };
+      }
     };
     $$(".stat", stats).forEach((card) => {
       const key = ($(".stat-label", card) || {}).textContent;
