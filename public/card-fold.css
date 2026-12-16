@@ -24,3 +24,19 @@
 .table.cal-table tbody tr.b-day:nth-child(n) td,
 .table.cal-table tbody tr.b-day:nth-child(n) th { background: #f2f2f2; }
 .table.cal-table, .table.cal-table tr, .table.cal-table th, .table.cal-table td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+/* The first three numbers at the top of the Administration page (Members on roster, Submitted,
+   Not yet submitted) are buttons: each opens the list of the members it counts, right under the
+   numbers (public/js/app.js statLists). The arrow points down when the list is closed, up when open. */
+/* A flex column keeps the number and label at the top, as on the plain cards (a button centres them). */
+.stat-btn { position: relative; display: flex; flex-direction: column; width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+/* The arrow sits beside the number, so the label keeps the card's full width. */
+.stat-btn::after { content: ""; position: absolute; right: 18px; top: 34px; width: 9px; height: 9px; border: solid var(--muted); border-width: 0 3px 3px 0; transform: translateY(-75%) rotate(45deg); transition: transform .15s; }
+.stat-btn[aria-expanded="true"]::after { transform: translateY(-25%) rotate(-135deg); }
+.stat-btn:hover { border-color: var(--brand-blue); border-top-color: var(--brand-red); }
+.stat-btn:hover::after { border-color: var(--brand-blue); }
+.stat-btn[aria-expanded="true"] { background: #eef4fb; border-color: var(--brand-blue); border-top-color: var(--brand-red); }
+.stat-btn:focus-visible { outline: 3px solid var(--brand-blue); outline-offset: 2px; }
+.stat-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stat-list-head h2 { margin: 0; }
+@media print { .stat-btn::after { display: none; } .stat-list-head .btn { display: none; } }

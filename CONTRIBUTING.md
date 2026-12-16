@@ -66,7 +66,8 @@ change, `pnpm check` and `pnpm test:db`, pull request into `main`.
   in `public/`. The only v2 edits to the original are links to the new pages, Sort and assign
   switched off once results are final, the confirmation before the first posting, and the cards
   that fold to their heading on the Administration page (`public/card-fold.css`, which also keeps
-  the leave calendar's B-Battalion shading from being striped over).
+  the leave calendar's B-Battalion shading from being striped over), and the numbers at the top of
+  that page that open the lists of the members they count.
 - Every request a page sends is on the allowlist in `src/lib/leave-protocol.ts`;
   `src/lib/leave-protocol.test.ts` fails when a page uses a request the server does not accept, or
   the server accepts one no page uses.

@@ -213,6 +213,44 @@ await page.goto(`${SITE}/#/admin`);
 await page.waitForSelector("text=Open the roster in Station Insight");
 assert.equal(await page.locator('main a[href="/admin/awards"]').count(), 1);
 await shot("4-admin");
+// The numbers at the top open the members they count, right under the numbers.
+const statBtn = (label) => page.locator(".stats .stat-btn").filter({ has: page.locator(".stat-label", { hasText: new RegExp(`^${label}$`) }) });
+const statList = page.locator("#stat-list");
+const listed = async (label) => {
+  const btn = statBtn(label);
+  await btn.click();
+  assert.equal(await btn.getAttribute("aria-expanded"), "true");
+  assert.equal(await page.locator('.stats .stat-btn[aria-expanded="true"]').count(), 1, "one list at a time");
+  assert.ok(await statList.isVisible());
+  assert.match(await statList.locator("h2").textContent(), new RegExp(`^${label} \\d+$`));
+  const badges = await statList.locator("tbody tr td:nth-child(3)").allTextContents();
+  assert.equal(String(badges.length), await btn.locator(".stat-num").textContent(), `${label}: one row per member counted`);
+  return badges;
+};
+assert.equal(await page.locator(".stats .stat-btn").count(), 3, "Members on roster, Submitted, Not yet submitted (not Selections)");
+assert.ok(await statList.isHidden(), "no list until a number is clicked");
+const listRoster = await listed("Members on roster");
+const rosterTable = page.locator(".card").filter({ has: page.locator("h2", { hasText: "Roster and submissions" }) }).locator("tbody tr");
+assert.deepEqual(listRoster, await rosterTable.locator("td:nth-child(3)").allTextContents(), "the roster list is the roster, in the same order");
+const listDone = await listed("Submitted");
+assert.deepEqual([...listDone].sort(), ["1202", "2201", "3301", "4401", "4402", "4403"], "everyone who submitted (the member and the five the administrator submitted for)");
+assert.deepEqual(listDone, await rosterTable.filter({ has: page.locator(".pill-ok") }).locator("td:nth-child(3)").allTextContents());
+assert.match(await statList.locator("p").first().textContent(), /^A-Battalion 4 · B-Battalion 2 · C-Battalion 0\. /, "battalion counts, none left out");
+await page.waitForTimeout(300);                                  // the arrows finish turning
+await shot("4b-admin-submitted-list");
+const listWaiting = await listed("Not yet submitted");
+assert.deepEqual([...listDone, ...listWaiting].sort(), [...listRoster].sort(), "submitted and not yet submitted together are the roster, no one twice");
+assert.equal(listDone.filter((b) => listWaiting.includes(b)).length, 0);
+await statBtn("Not yet submitted").click();                     // clicking the open number again closes its list
+assert.equal(await statBtn("Not yet submitted").getAttribute("aria-expanded"), "false");
+assert.ok(await statList.isHidden());
+await statBtn("Submitted").focus();
+await page.keyboard.press("Enter");                               // a real button: the keyboard opens it too
+assert.ok(await statList.isVisible());
+await statList.getByRole("button", { name: "Close" }).click();
+assert.ok(await statList.isHidden());
+assert.equal(await page.evaluate(() => document.activeElement?.querySelector(".stat-label")?.textContent), "Submitted", "Close returns to the number");
+step("Administration: Members on roster, Submitted and Not yet submitted each open the list of the members they count");
 await page.click("#run");
 await page.waitForSelector("text=Sort and assign complete");
 await page.click("#publish");
@@ -486,6 +524,34 @@ assert.equal((await cardState(/^Awards/)).shown, true);
 await page.waitForFunction(() => document.activeElement?.id === "add-member");
 await shot("14-awards-folds");
 step("Awards & changes: every card folds to its heading and stays folded; Add a special instance opens the Awards card");
+
+// 12. after the deadline: a selection saved after it is not counted as Submitted (as the original
+// counts it); the lists say "Submitted <date>, after the deadline" on that member's row instead
+const LATE = ["1202", "2201", "3301", "4401", "4402", "4403", "4405"];
+const lateFlagged = async () => (await statList.locator("tbody tr").filter({ has: page.locator("td .pill", { hasText: /^Submitted \d+\/\d+\/\d{4}, after the deadline$/ }) })
+  .locator("td:nth-child(3)").allTextContents()).sort();
+sql(`update leave_selection.settings s set deadline = (now() at time zone leave_selection_private.dept_tz(s.department_id))::date - 1`);
+await page.goto(`${SITE}/#/admin`);
+await page.waitForSelector("text=Open the roster in Station Insight");
+assert.deepEqual(await listed("Submitted"), [], "every selection was saved after the deadline");
+await text(/^No one submitted before the deadline; 7 submitted after it \(see Not yet submitted\)\.$/);
+sql(`update leave_selection.submissions s set submitted_at = s.submitted_at - interval '2 days'
+       from public.firefighters f where f.id = s.firefighter_id and f.badge_number = '4401'`);
+await page.reload();
+await page.waitForSelector("text=Open the roster in Station Insight");
+assert.deepEqual(await listed("Submitted"), ["4401"], "only the selection saved before the deadline");
+const lateRows = await listed("Not yet submitted");
+assert.deepEqual(await lateFlagged(), LATE.filter((b) => b !== "4401"), "each late member's row says so");
+assert.ok(LATE.every((b) => b === "4401" || lateRows.includes(b)));
+await text(/^6 of them submitted after the deadline, so they are not counted as Submitted \(see Awards & changes\)\.$/);
+await listed("Members on roster");
+assert.deepEqual(await lateFlagged(), LATE.filter((b) => b !== "4401"), "the roster list says the same, not '—'");
+const [svLen, ptoLen] = sql(`select jsonb_array_length(s.sv), jsonb_array_length(s.pto) from leave_selection.submissions s
+  join public.firefighters f on f.id = s.firefighter_id where f.badge_number = '4405'`).split("|");
+const late4405 = statList.locator("tbody tr").filter({ has: page.locator("td:nth-child(3)", { hasText: /^4405$/ }) });
+assert.match(await late4405.locator("td:nth-child(7)").textContent(), new RegExp(`^${svLen} of \\d+$`), "the late selection's SV, not 'to rank'");
+assert.equal(await late4405.locator("td:nth-child(8)").textContent(), ptoLen, "the late selection's PTO days");
+step("after the deadline: the Not yet submitted list marks the members who submitted after it");
 
 assert.deepEqual(errors, [], `page errors: ${errors.join("; ")}`);
 await browser.close();
