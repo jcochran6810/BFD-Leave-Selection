@@ -58,6 +58,8 @@ export function SignInForm({ stationInsight }: { stationInsight: string }) {
       {error ? <p role="alert" className="error">{error}{held ? <> <a href={`${stationInsight}/login`}>Go to Station Insight</a></> : null}</p> : null}
       <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       <p className="muted small"><Link href="/forgot-password">Forgot your password?</Link> Passwords are managed by Station Insight.</p>
+      {/* No temporary password: the email on file gets a link to choose one (src/app/forgot-password, first=1). */}
+      <p className="muted small"><Link href="/forgot-password?first=1">First time signing in?</Link> Get a link at the email your department has on file.</p>
     </form>
   );
 }

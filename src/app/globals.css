@@ -14,6 +14,7 @@ a { color: var(--blue); }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .stack { display: grid; gap: 0.75rem; margin-top: 1rem; }
 label { display: grid; gap: 0.25rem; font-weight: 600; }
+label .muted { font-weight: 400; }
 input { font: inherit; padding: 0.5rem 0.6rem; border: 1px solid #818b9f; border-radius: 8px; background: #fff; min-height: 2.75rem; }
 button, .button { font: inherit; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: 0.4rem 1rem; border-radius: 8px; border: 1px solid var(--brand); background: var(--brand); color: #fff; cursor: pointer; text-decoration: none; }
 button.secondary { background: #fff; color: var(--ink); border-color: #818b9f; }

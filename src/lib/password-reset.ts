@@ -6,6 +6,11 @@
 // this origin only, as it does for sign-in). What stays here is the person: the
 // emailed link opens THIS site's /reset-password, with the one-time token in the
 // #fragment, and the new password is chosen on this site.
+//
+// "First time signing in?" (owner, 2026-12-16) is the same two calls: the person
+// gives the email their administrator put on file (no department code needed with
+// an email), Station Insight emails a link to the same /reset-password page, and
+// the completion answers whether it was a first-time set-up and how to sign in.
 
 /** Station Insight's password rules, shown before sending. Station Insight decides. */
 export const PASSWORD_RULES_TEXT =
@@ -26,29 +31,66 @@ export function tokenFromHash(hash: string): string | null {
   return t && t.length <= 400 && /^[A-Za-z0-9._-]+$/.test(t) ? t : null;
 }
 
-type Answer = { ok: true } | { ok: false; error: string; expired?: boolean };
+/** An email sign-in needs no department code; an identifier (like "ff-1") does. */
+export function needsDepartment(login: string): boolean {
+  return !login.includes("@");
+}
 
-async function post(url: string, body: unknown, fallback: string): Promise<Answer> {
+type Failure = { ok: false; error: string; expired?: boolean };
+export type RequestAnswer = { ok: true } | Failure;
+/**
+ * `setup`: this was the person's first-time set-up. `department` and `signInName`:
+ * what they type at sign-in (department code; identifier), when Station Insight says.
+ * An older Station Insight answers only `{ ok: true }`: then false, null, null.
+ */
+export type CompleteAnswer = { ok: true; setup: boolean; department: string | null; signInName: string | null } | Failure;
+
+type Reply = { ok?: unknown; error?: unknown; expired?: unknown; setup?: unknown; department?: unknown; sign_in_name?: unknown };
+
+async function post(url: string, body: unknown, fallback: string): Promise<{ ok: true; data: Reply } | Failure> {
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     });
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; expired?: boolean };
-    if (res.ok && data.ok) return { ok: true };
-    return { ok: false, error: data.error ?? fallback, ...(data.expired ? { expired: true } : {}) };
+    const data = (await res.json().catch(() => ({}))) as Reply;
+    if (res.ok && data.ok) return { ok: true, data };
+    return { ok: false, error: typeof data.error === "string" && data.error ? data.error : fallback, ...(data.expired ? { expired: true } : {}) };
   } catch {
     return { ok: false, error: "Station Insight could not be reached. Check your connection and try again." };
   }
 }
 
-/** Ask Station Insight to email a reset link that opens this site. */
-export function requestReset(stationInsight: string, department: string, login: string): Promise<Answer> {
-  return post(`${stationInsight}/api/modules/password-reset/request`, { department, login }, "Could not start a password reset. Try again.");
+/** A short piece of text from Station Insight's answer, or null. */
+function shortText(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.trim();
+  return t && t.length <= 100 && !/\p{Cc}/u.test(t) ? t : null;
+}
+
+/**
+ * Ask Station Insight to email a link that opens this site: a reset, or a first-time
+ * set-up. The department code is left out when there is none (an email login).
+ */
+export async function requestReset(stationInsight: string, department: string | null | undefined, login: string): Promise<RequestAnswer> {
+  const code = department?.trim() ?? "";
+  const answer = await post(
+    `${stationInsight}/api/modules/password-reset/request`,
+    code ? { department: code, login } : { login },
+    "Could not send a link. Try again.",
+  );
+  return answer.ok ? { ok: true } : answer;
 }
 
 /** Send the link's token and the new password to Station Insight. */
-export function completeReset(stationInsight: string, token: string, password: string): Promise<Answer> {
-  return post(`${stationInsight}/api/modules/password-reset/complete`, { token, password }, "Could not set that password. Try again.");
+export async function completeReset(stationInsight: string, token: string, password: string): Promise<CompleteAnswer> {
+  const answer = await post(`${stationInsight}/api/modules/password-reset/complete`, { token, password }, "Could not set that password. Try again.");
+  if (!answer.ok) return answer;
+  return {
+    ok: true,
+    setup: answer.data.setup === true,
+    department: shortText(answer.data.department),
+    signInName: shortText(answer.data.sign_in_name),
+  };
 }
