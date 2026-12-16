@@ -48,8 +48,9 @@
 .si-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px 0 12px; }
 .si-find .label { margin: 0; }
 .si-find .input { width: 20rem; max-width: 100%; }
-/* 100svh: the screen with a phone's toolbars showing. At the list's ends a swipe scrolls the page on. */
-.si-sortable { max-height: max(14rem, calc(100vh - 8rem)); max-height: max(14rem, calc(100svh - 8rem)); overflow: auto; }
+/* 100svh: the screen with a phone's toolbars showing. At the list's top or bottom a swipe scrolls the
+   page on; sideways it stops at the list's edge (a trackpad swipe does not go Back a page). */
+.si-sortable { max-height: max(14rem, calc(100vh - 8rem)); max-height: max(14rem, calc(100svh - 8rem)); overflow: auto; overscroll-behavior-x: contain; }
 .si-sortable:focus-visible { outline: 3px solid var(--brand-blue); outline-offset: 2px; }
 .si-sortable > table > thead th { position: sticky; top: 0; z-index: 2; }
 .si-sortable th[data-sortable] { cursor: pointer; user-select: none; }
@@ -59,7 +60,8 @@
 .si-sortable th[data-sortable]::after { content: " ▾"; content: " ▾" / ""; color: #c9c9c9; font-size: .8em; }
 .si-sortable th[aria-sort="ascending"]::after { content: " ▲"; content: " ▲" / ""; color: #fff; }
 .si-sortable th[aria-sort="descending"]::after { content: " ▼"; content: " ▼" / ""; color: #fff; }
-.si-sort-menu { position: fixed; z-index: 50; display: flex; flex-direction: column; width: 15rem; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(20,30,50,.18); }
+.si-sort-menu { position: fixed; z-index: 50; display: flex; flex-direction: column; width: 15rem; max-width: calc(100vw - 16px); overflow-y: auto; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(20,30,50,.18); }
+.si-sort-menu > * { flex: none; }   /* a menu taller than the window scrolls; its choices keep their size */
 .si-sort-menu p { margin: 4px 10px; font-size: 13px; color: var(--muted); }
 .si-sort-menu button { display: flex; align-items: center; min-height: 36px; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 15px; color: var(--ink); text-align: left; cursor: pointer; }
 .si-sort-menu button:hover, .si-sort-menu button:focus-visible { background: #eef1f6; outline: none; }

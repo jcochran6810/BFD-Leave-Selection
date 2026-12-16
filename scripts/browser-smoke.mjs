@@ -352,6 +352,22 @@ assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ""
 await page.setViewportSize({ width: 1280, height: 900 });
 await page.waitForFunction(() => !document.querySelector(".si-sort-menu"));
 assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Rank date");
+// opened by a tap, a resize leaves focus alone (a phone's screen reader keeps its place)
+await rankHead.click();
+await page.getByRole("menu").waitFor();
+await page.setViewportSize({ width: 1280, height: 880 });
+await page.waitForFunction(() => !document.querySelector(".si-sort-menu"));
+assert.notEqual(await page.evaluate(() => document.activeElement?.textContent), "Rank date", "after a tap, a resize does not move focus to the header");
+// a window shorter than the menu: the menu stays inside it and scrolls, its choices keep their size
+await page.setViewportSize({ width: 1280, height: 150 });
+await rankHead.scrollIntoViewIfNeeded();
+await rankHead.click();
+const tinyMenu = page.getByRole("menu"), tinyBox = await tinyMenu.boundingBox();
+assert.ok(tinyBox.y >= 8 && tinyBox.y + tinyBox.height <= 142, `the menu stays in a 150px window (${JSON.stringify(tinyBox)})`);
+assert.ok(await tinyMenu.evaluate((m) => m.scrollHeight > m.clientHeight), "the menu scrolls");
+assert.ok(await tinyMenu.evaluate((m) => [...m.querySelectorAll("button")].every((x) => x.scrollHeight <= x.clientHeight + 1)), "no choice is squashed");
+await page.keyboard.press("Escape");
+await page.setViewportSize({ width: 1280, height: 900 });
 step("Administration: each list has a Find box (name either way round, badge, rank, battalion) and sorts by any column (numbers and dates by value, blanks last)");
 await page.click("#run");
 await page.waitForSelector("text=Sort and assign complete");

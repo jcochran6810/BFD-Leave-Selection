@@ -92,7 +92,7 @@
     box.setAttribute("aria-label", label || "Records");
     box.tabIndex = 0;                                   // a keyboard can scroll it sideways
     const seen = new WeakMap();
-    let counter = 0, sort = null, menu = null, opener = null, headerAt = null;
+    let counter = 0, sort = null, menu = null, opener = null, headerAt = null, keyed = false;
 
     const order = (r) => {
       const given = r.dataset.order;
@@ -125,9 +125,12 @@
 
     // The menu hangs under its header, or above it when there is no room below, and always stays
     // 8px inside the window, so every choice can be reached without scrolling (which closes it).
+    // The window is measured as the page lays itself out (as position: fixed and the header's place
+    // are), so pinch zoom or a phone's toolbars cannot put the menu away from its header.
     const place = () => {
+      const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+      menu.style.maxHeight = `${vh - 16}px`;                         // taller than the window: it scrolls
       const r = opener.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
-      const vw = document.documentElement.clientWidth, vh = window.innerHeight;
       let top = r.bottom + 2;
       if (top + h > vh - 8 && r.top - h - 2 >= 8) top = r.top - h - 2;
       top = Math.max(8, Math.min(top, vh - h - 8));
@@ -136,15 +139,16 @@
       headerAt = { top: r.top, left: r.left };
     };
     const away = (e) => { if (menu && !menu.contains(e.target)) close(false); };
-    const resized = () => close("if-inside");
+    const resized = () => close("if-keyed");
     // A scroll closes the menu only if it moved the header the menu hangs from.
     const scrolled = () => {
       if (!menu || !opener) return;
       const r = opener.getBoundingClientRect();
-      if (Math.abs(r.top - headerAt.top) > 1 || Math.abs(r.left - headerAt.left) > 1) close("if-inside");
+      if (Math.abs(r.top - headerAt.top) > 1 || Math.abs(r.left - headerAt.left) > 1) close("if-keyed");
     };
-    // refocus: true puts the keyboard back on the header; "if-inside" only when it was in the menu
-    // (a resize or scroll must not leave it on nothing); false leaves it where a click put it.
+    // refocus: true puts the keyboard back on the header; "if-keyed" only when someone using the
+    // keyboard was in the menu (a resize or scroll must not leave them on nothing, and must not pull
+    // a screen reader's place back after a tap); false leaves focus where a click put it.
     function close(refocus) {
       if (!menu) return;
       const inside = menu.contains(document.activeElement);
@@ -152,12 +156,12 @@
       document.removeEventListener("pointerdown", away, true);
       window.removeEventListener("resize", resized);
       window.removeEventListener("scroll", scrolled, true);
-      if (opener && opener.isConnected && (refocus === true || (refocus === "if-inside" && inside))) opener.focus({ preventScroll: true });
+      if (opener && opener.isConnected && (refocus === true || (refocus === "if-keyed" && inside && keyed))) opener.focus({ preventScroll: true });
     }
     const choose = (next) => { sort = next; apply(); close(true); };
-    function open(th) {
+    function open(th, byKey) {
       close(false);
-      opener = th;
+      opener = th; keyed = !!byKey;
       const col = columnOf(th), current = sort && sort.col === col ? sort.dir : null;
       menu = document.createElement("div");
       menu.className = "si-sort-menu";
@@ -177,6 +181,7 @@
         item("▼ Sort Z → A, high → low, newest first", "menuitemradio", current === "desc", { col, dir: "desc" }));
       if (sort) menu.append(item("Back to the original order", "menuitem", false, null));
       menu.addEventListener("keydown", (e) => {
+        keyed = true;
         const items = [...menu.querySelectorAll("button")], i = items.indexOf(document.activeElement);
         if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); close(true); }
         if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
@@ -203,7 +208,7 @@
     });
     box.addEventListener("keydown", (e) => {
       const th = headerFrom(e.target);
-      if (th && e.target === th && (e.key === "Enter" || e.key === " " || e.key === "ArrowDown")) { e.preventDefault(); open(th); }
+      if (th && e.target === th && (e.key === "Enter" || e.key === " " || e.key === "ArrowDown")) { e.preventDefault(); open(th, true); }
     });
     return { close: () => close(false) };
   }
