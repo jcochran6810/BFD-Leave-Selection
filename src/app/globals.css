@@ -21,5 +21,6 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 .error { color: #b91c1c; }
 .notice { background: #eff6ff; border: 1px solid #bfdbfe; padding: 0.5rem 0.75rem; border-radius: 8px; }
 .inline { display: inline-flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.75rem; }
-.signin-logos { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; padding: 0.75rem; background: #333; border-radius: 8px; }
-.signin-logos img { height: 56px; width: auto; }
+/* White, not dark grey: the Station Insight mark is navy and disappears on a dark bar. */
+.signin-logos { display: flex; align-items: center; justify-content: center; gap: 1.5rem; margin-bottom: 1rem; padding: 0.75rem 1rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.signin-logos img { height: 64px; width: auto; }
