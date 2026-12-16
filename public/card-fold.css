@@ -48,9 +48,10 @@
 .si-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 10px 0 12px; }
 .si-find .label { margin: 0; }
 .si-find .input { width: 20rem; max-width: 100%; }
-/* 100svh: the screen with a phone's toolbars showing. At the list's top or bottom a swipe scrolls the
-   page on; sideways it stops at the list's edge (a trackpad swipe does not go Back a page). */
-.si-sortable { max-height: max(14rem, calc(100vh - 8rem)); max-height: max(14rem, calc(100svh - 8rem)); overflow: auto; overscroll-behavior-x: contain; }
+/* 100svh: the screen with a phone's toolbars showing. At the list's top or bottom a swipe or wheel
+   scrolls the page on (no overscroll-behavior: in Chromium any containment also stops a slightly
+   diagonal trackpad swipe from scrolling the page). */
+.si-sortable { max-height: max(14rem, calc(100vh - 8rem)); max-height: max(14rem, calc(100svh - 8rem)); overflow: auto; }
 .si-sortable:focus-visible { outline: 3px solid var(--brand-blue); outline-offset: 2px; }
 .si-sortable > table > thead th { position: sticky; top: 0; z-index: 2; }
 .si-sortable th[data-sortable] { cursor: pointer; user-select: none; }

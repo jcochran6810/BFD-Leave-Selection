@@ -368,6 +368,16 @@ assert.ok(await tinyMenu.evaluate((m) => m.scrollHeight > m.clientHeight), "the 
 assert.ok(await tinyMenu.evaluate((m) => [...m.querySelectorAll("button")].every((x) => x.scrollHeight <= x.clientHeight + 1)), "no choice is squashed");
 await page.keyboard.press("Escape");
 await page.setViewportSize({ width: 1280, height: 900 });
+// at the bottom of a long list, a slightly diagonal trackpad swipe scrolls the page on (not stuck in the list)
+await page.setViewportSize({ width: 1280, height: 500 });
+const listBox = statList.locator(".si-sortable");
+await listBox.evaluate((b) => { b.scrollIntoView({ block: "center" }); b.scrollTop = b.scrollHeight; });
+assert.ok(await listBox.evaluate((b) => b.scrollHeight > b.clientHeight && b.scrollWidth <= b.clientWidth), "here the list scrolls up and down, not sideways");
+const listAt = await listBox.boundingBox(), pageAt = await page.evaluate(() => window.scrollY);
+await page.mouse.move(listAt.x + 100, listAt.y + listAt.height / 2);
+await page.mouse.wheel(2, 100);
+await page.waitForFunction((y) => window.scrollY > y, pageAt, { timeout: 3000 });
+await page.setViewportSize({ width: 1280, height: 900 });
 step("Administration: each list has a Find box (name either way round, badge, rank, battalion) and sorts by any column (numbers and dates by value, blanks last)");
 await page.click("#run");
 await page.waitForSelector("text=Sort and assign complete");
