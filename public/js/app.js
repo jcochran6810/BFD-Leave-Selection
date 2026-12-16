@@ -653,6 +653,60 @@
     btn.onclick = () => { const fold = !body.hidden; saveFolded(key, fold); show(fold); };
   }
 
+  // Station Insight: the first three numbers at the top of the Administration page are buttons that list
+  // the members they count (the roster, who has submitted, who has not yet), right under the numbers.
+  // A selection saved after the deadline (Station Insight only) is not in Submitted, as in the original
+  // count: that member's row says "Submitted <date>, after the deadline" (roster and Not yet submitted).
+  function statLists(members, subs, period, late = {}) {
+    const stats = $(".stats", main);
+    if (!stats) return;
+    const lists = new Map([
+      ["Members on roster", members],
+      ["Submitted", members.filter((m) => subs[m.badge])],
+      ["Not yet submitted", members.filter((m) => !subs[m.badge])],
+    ]);
+    const place = new Map(members.map((m, i) => [m, i + 1]));
+    const lateOf = (m) => (subs[m.badge] ? null : late[m.badge] || null), nLateAll = members.filter(lateOf).length;
+    const latePill = (l) => `<span class="pill">Submitted ${new Date(l.submittedAt).toLocaleDateString()}, after the deadline</span>`;
+    const panel = document.createElement("section");
+    panel.className = "card stat-list"; panel.id = "stat-list"; panel.hidden = true;
+    stats.after(panel);
+    const buttons = [];
+    const show = (key) => {
+      buttons.forEach(([k, b]) => b.setAttribute("aria-expanded", String(k === key)));
+      panel.hidden = !key;
+      if (!key) { panel.replaceChildren(); return; }
+      const who = lists.get(key), waiting = key === "Not yet submitted", nLate = who.filter(lateOf).length;
+      const batt = [...new Set(members.map((m) => m.battalion))].sort().map((b) => `${esc(b)}-Battalion ${who.filter((m) => m.battalion === b).length}`).join(" · ");
+      const cols = ["#", "Name", "Badge", "Batt.", "Rank", ...(waiting ? ["SV to rank"] : ["Submitted", "SV", "PTO days"])];
+      const row = (m) => {
+        const s = subs[m.badge], l = lateOf(m), x = s || l, need = R.svChoicesRequired(m, period);
+        const sv = x ? (x.svDeclined ? '<span class="pill pill-err">Declined</span>' : `${x.sv.length} of ${need}`) : `<span class="muted">${need} to rank</span>`;
+        return `<tr><td>${place.get(m)}</td><td>${esc(m.last)}, ${esc(m.first)}</td><td>${esc(m.badge)}</td><td>${esc(m.battalion)}</td><td>${esc(m.rank)}</td>
+          ${waiting ? `<td>${l ? latePill(l) : need}</td>`
+            : `<td>${s ? `<span class="pill pill-ok">${new Date(s.submittedAt).toLocaleDateString()}</span>` : l ? latePill(l) : '<span class="pill">—</span>'}</td><td>${sv}</td><td>${x ? x.pto.length : ""}</td>`}</tr>`;
+      };
+      panel.innerHTML = `<div class="stat-list-head"><h2 id="stat-list-title">${esc(key)} <span class="pill">${who.length}</span></h2>
+        <button type="button" class="btn btn-ghost" data-close>Close</button></div>
+        ${who.length ? `<p class="muted small">${batt}. In seniority order, numbered as in Roster and submissions.</p>
+          ${nLate ? `<p class="small"><b>${nLate}</b> of them submitted after the deadline, so they are not counted as Submitted (see Awards &amp; changes).</p>` : ""}
+          <div class="table-wrap"><table class="table"><thead><tr>${cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${who.map(row).join("")}</tbody></table></div>`
+          : `<p class="muted">${!members.length ? "No roster loaded yet." : key !== "Submitted" ? "Everyone has submitted."
+            : nLateAll ? `No one submitted before the deadline; ${nLateAll} submitted after it (see Not yet submitted).` : "No one has submitted yet."}</p>`}`;
+      panel.setAttribute("aria-labelledby", "stat-list-title");
+      $("[data-close]", panel).onclick = () => { show(null); buttons.find(([k]) => k === key)[1].focus(); };
+    };
+    $$(".stat", stats).forEach((card) => {
+      const key = ($(".stat-label", card) || {}).textContent;
+      if (!lists.has(key)) return;
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = `${card.className} stat-btn`; btn.append(...card.childNodes);
+      btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", panel.id);
+      card.replaceWith(btn); buttons.push([key, btn]);
+      btn.onclick = () => show(btn.getAttribute("aria-expanded") === "true" ? null : key);
+    });
+  }
+
   function adminLogin(note) {
     if (Store.mode === "stationinsight") {
       main.innerHTML = `<section class="hero"><h1>Administration</h1></section>
@@ -804,6 +858,7 @@
         <div class="row"><span>Delete every member's selections and all results. Type <b>CLEAR</b> to confirm.</span>
           <input class="input input-sm" id="confirm-clear" autocomplete="off"><button class="btn btn-danger" id="clear">Delete selections</button></div></section>`;
     $$(".card", main).forEach((c) => foldCard(c));
+    statLists(members, db.submissions, period, db.lateSubmissions || {});
 
     const again = () => { pageAdmin(); window.scrollTo(0, 0); };
     $("#signout").onclick = async () => { await Store.adminLogout(); location.hash = "#/"; };

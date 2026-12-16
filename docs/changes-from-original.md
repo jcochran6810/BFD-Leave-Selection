@@ -9,7 +9,8 @@ proves `legacy/` matches its manifest and `public/` matches the original byte fo
   "sheets" (Google Sheet) backends, with the same functions, so the rest of the site is unchanged.
 - `public/station-insight-logo.png` — for the sign-in page.
 - `public/card-fold.css` — the look of a card that folds to its heading (arrow, folded card),
-  shared by the Administration page and Awards & changes; and the leave calendar's shading on
+  shared by the Administration page and Awards & changes; the look of the numbers at the top of
+  the Administration page as buttons that open their member lists; and the leave calendar's shading on
   both pages, viewed or printed: every B-Battalion day shaded, no other day (as in the Excel
   sheet). Without it, `style.css`'s every-other-row striping painted over half of the B days.
 
@@ -28,6 +29,7 @@ proves `legacy/` matches its manifest and `public/` matches the original byte fo
 |  | Leave Selection v2: once results are posted, one sentence under the calendar buttons says the special instances over the 5 allowed slots are only in the calendar on Awards & changes | That calendar is built from the original rules, which show at most 5 a day |
 |  | Leave Selection v2: My results reads seniority vacation by its code, so an SV award an administrator adds by hand shows as "Seniority vacation awarded." (not "referred to the Chief", and not under Single PTO) | Hand-added SV has no choice number |
 |  | Every card on the Administration page folds to its heading (click the heading; the arrow shows which way). Which cards are folded is kept in this browser; every card starts open, a card showing a message is shown open, and "View leave calendar" always opens the calendar card | Admins asked for a shorter page they can fold |
+|  | The numbers at the top of the Administration page (**Members on roster**, **Submitted**, **Not yet submitted**) are buttons: each opens the list of the members it counts right under the numbers (seniority order, with the battalion counts); clicking it again or **Close** shuts it. A selection saved after the deadline is not in Submitted (as the original counts it), so its row in **Not yet submitted** and **Members on roster** says "Submitted …, after the deadline". **Selections** (Open/Closed) stays a plain number | Admins asked to see who is behind each number |
 
 ## Behaviour that moved to the database (same results as the original)
 | Original (Google Sheet / Apps Script) | Now |
