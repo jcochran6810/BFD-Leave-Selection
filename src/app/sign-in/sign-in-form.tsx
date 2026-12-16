@@ -2,6 +2,7 @@
 // Station Insight's sign-in, as Map Testing does it: department code + identifier or
 // email + password. Station Insight checks them and returns the person's session; this site keeps it in its own cookies.
 import { useState } from "react";
+import Link from "next/link";
 
 const KEY = "ls:department";
 
@@ -56,7 +57,7 @@ export function SignInForm({ stationInsight }: { stationInsight: string }) {
       <label>Password<input name="password" type="password" required autoComplete="current-password" /></label>
       {error ? <p role="alert" className="error">{error}{held ? <> <a href={`${stationInsight}/login`}>Go to Station Insight</a></> : null}</p> : null}
       <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-      <p className="muted small"><a href={`${stationInsight}/forgot-password`}>Forgot your password?</a> Passwords are managed by Station Insight.</p>
+      <p className="muted small"><Link href="/forgot-password">Forgot your password?</Link> Passwords are managed by Station Insight.</p>
     </form>
   );
 }
