@@ -78,4 +78,18 @@ describe("findText", () => {
     expect(findText("  Moss,   JIM ")).toBe("moss, jim");
     expect(findText(undefined)).toBe("");
   });
+  it("ignores accents and curly quotes, so a name is found however it is typed", () => {
+    expect(findText("Peña, Luis")).toBe("pena, luis");
+    expect(findText("José Núñez")).toContain(findText("jose nunez"));
+    expect(findText("O\u2019Brien")).toBe(findText("o'brien"));
+    expect(findText("D\u2018Amico")).toBe("d'amico");
+  });
+});
+
+describe("a late selection in the Not yet submitted list sorts by when it was saved", () => {
+  it("puts the SV still to rank first (low to high), then the late selections oldest first, across a new year", () => {
+    const col = ["2027-01-02T16:00:00.000Z", "3", "2026-12-30T16:00:00.000Z", "5", "2026-12-16T18:00:00.000Z"];
+    expect(sorted(col)).toEqual(["3", "5", "2026-12-16T18:00:00.000Z", "2026-12-30T16:00:00.000Z", "2027-01-02T16:00:00.000Z"]);
+    expect(sorted(col, "desc")).toEqual(["2027-01-02T16:00:00.000Z", "2026-12-30T16:00:00.000Z", "2026-12-16T18:00:00.000Z", "5", "3"]);
+  });
 });

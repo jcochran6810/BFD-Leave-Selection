@@ -58,8 +58,11 @@
     return sign * collator.compare(x.s, y.s);
   }
 
-  /** What Find compares: lower case, single spaces. */
-  const findText = (s) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  /** What Find compares: lower case, single spaces, accents dropped ("Peña" is found by "pena") and
+      curly quotes made straight (a phone types "O’Brien" for "O'Brien"). */
+  const findText = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"')
+    .toLowerCase().replace(/\s+/g, " ").trim();
 
   // ---- The table (browser only) ----
   const columnOf = (cell) => {
@@ -89,7 +92,7 @@
     box.setAttribute("aria-label", label || "Records");
     box.tabIndex = 0;                                   // a keyboard can scroll it sideways
     const seen = new WeakMap();
-    let counter = 0, sort = null, menu = null, opener = null, menuAt = null;
+    let counter = 0, sort = null, menu = null, opener = null, headerAt = null;
 
     const order = (r) => {
       const given = r.dataset.order;
@@ -120,33 +123,46 @@
       th.title = "Click to sort";
     }
 
-    const place = (th) => { const r = th.getBoundingClientRect(); return { top: r.bottom + 2, left: Math.max(8, Math.min(r.left, document.documentElement.clientWidth - 248)) }; };
+    // The menu hangs under its header, or above it when there is no room below, and always stays
+    // 8px inside the window, so every choice can be reached without scrolling (which closes it).
+    const place = () => {
+      const r = opener.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
+      const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+      let top = r.bottom + 2;
+      if (top + h > vh - 8 && r.top - h - 2 >= 8) top = r.top - h - 2;
+      top = Math.max(8, Math.min(top, vh - h - 8));
+      menu.style.top = `${top}px`;
+      menu.style.left = `${Math.max(8, Math.min(r.left, vw - w - 8))}px`;
+      headerAt = { top: r.top, left: r.left };
+    };
     const away = (e) => { if (menu && !menu.contains(e.target)) close(false); };
-    const resized = () => close(false);
+    const resized = () => close("if-inside");
     // A scroll closes the menu only if it moved the header the menu hangs from.
     const scrolled = () => {
       if (!menu || !opener) return;
-      const p = place(opener);
-      if (Math.abs(p.top - menuAt.top) > 1 || Math.abs(p.left - menuAt.left) > 1) close(false);
+      const r = opener.getBoundingClientRect();
+      if (Math.abs(r.top - headerAt.top) > 1 || Math.abs(r.left - headerAt.left) > 1) close("if-inside");
     };
+    // refocus: true puts the keyboard back on the header; "if-inside" only when it was in the menu
+    // (a resize or scroll must not leave it on nothing); false leaves it where a click put it.
     function close(refocus) {
       if (!menu) return;
+      const inside = menu.contains(document.activeElement);
       menu.remove(); menu = null;
       document.removeEventListener("pointerdown", away, true);
       window.removeEventListener("resize", resized);
       window.removeEventListener("scroll", scrolled, true);
-      if (refocus && opener) opener.focus();
+      if (opener && opener.isConnected && (refocus === true || (refocus === "if-inside" && inside))) opener.focus({ preventScroll: true });
     }
     const choose = (next) => { sort = next; apply(); close(true); };
     function open(th) {
       close(false);
-      opener = th; menuAt = place(th);
+      opener = th;
       const col = columnOf(th), current = sort && sort.col === col ? sort.dir : null;
       menu = document.createElement("div");
       menu.className = "si-sort-menu";
       menu.setAttribute("role", "menu");
       menu.setAttribute("aria-label", `Sort by ${headerLabel(th)}`);
-      menu.style.top = `${menuAt.top}px`; menu.style.left = `${menuAt.left}px`;
       const item = (text, role, checked, next) => {
         const b = document.createElement("button");
         b.type = "button"; b.textContent = text; b.setAttribute("role", role);
@@ -165,8 +181,12 @@
         if (e.key === "Escape" || e.key === "Tab") { e.preventDefault(); close(true); }
         if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
         if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+        if (e.key === "Home") { e.preventDefault(); items[0].focus(); }
+        if (e.key === "End") { e.preventDefault(); items[items.length - 1].focus(); }
+        if (e.key === "PageUp" || e.key === "PageDown") e.preventDefault();   // keep the page (and the menu) still
       });
       box.after(menu);
+      place();
       menu.querySelector("button").focus();
       document.addEventListener("pointerdown", away, true);
       window.addEventListener("resize", resized);

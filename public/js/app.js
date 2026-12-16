@@ -691,7 +691,7 @@
         const sv = x ? (x.svDeclined ? '<span class="pill pill-err">Declined</span>' : `${x.sv.length} of ${need}`) : `<span class="muted">${need} to rank</span>`;
         return `<tr data-order="${place.get(m)}" data-find="${esc(findOf(m))}"><td>${place.get(m)}</td><td>${esc(m.last)}, ${esc(m.first)}</td><td>${esc(m.badge)}</td><td>${esc(m.battalion)}</td><td>${esc(m.rank)}</td>
           <td data-sort="${esc(m.hire_date)}">${fmtShort(m.hire_date)}</td><td data-sort="${rankSet ? esc(m.rank_date) : ""}">${rankDateText(m)}</td>
-          ${waiting ? `<td>${l ? latePill(l) : need}</td>`
+          ${waiting ? `<td data-sort="${l ? esc(l.submittedAt) : need}">${l ? latePill(l) : need}</td>`
             : `<td data-sort="${esc(x ? x.submittedAt : "")}">${s ? `<span class="pill pill-ok">${new Date(s.submittedAt).toLocaleDateString()}</span>` : l ? latePill(l) : '<span class="pill">—</span>'}</td><td>${sv}</td><td>${x ? x.pto.length : ""}</td>`}</tr>`;
       };
       panel.innerHTML = `<div class="stat-list-head"><h2 id="stat-list-title">${esc(key)} <span class="pill">${who.length}</span></h2>
@@ -700,7 +700,8 @@
           ${nLate ? `<p class="small"><b>${nLate}</b> of them submitted after the deadline, so they are not counted as Submitted (see Awards &amp; changes).</p>` : ""}
           ${S ? `<div class="si-find"><label class="label" for="stat-find">Find</label>
             <input class="input" id="stat-find" type="search" placeholder="Name, badge, rank, battalion…" autocomplete="off">
-            <span class="muted small" id="stat-find-count" aria-live="polite">${who.length} of ${who.length}</span></div>` : ""}
+            <span class="muted small" id="stat-find-count" aria-live="polite">${who.length} of ${who.length}</span></div>
+            <p class="small si-find-print" id="stat-find-print" hidden></p>` : ""}
           <div class="table-wrap"><table class="table"><thead><tr>${cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>${who.map(row).join("")}</tbody></table></div>
           <p class="muted" id="stat-find-none" hidden></p>`
           : `<p class="muted">${!members.length ? "No roster loaded yet." : key !== "Submitted" ? "Everyone has submitted."
@@ -710,12 +711,14 @@
       const box = $(".table-wrap", panel), find = $("#stat-find", panel);
       if (S && box) {
         sorter = S.sortable(box, key);
-        const table = $("table", box), count = $("#stat-find-count", panel), none = $("#stat-find-none", panel);
+        const table = $("table", box), count = $("#stat-find-count", panel), none = $("#stat-find-none", panel), printed = $("#stat-find-print", panel);
         find.oninput = () => {
           const n = S.findRows(table, find.value);
           count.textContent = `${n} of ${who.length}`;
           none.hidden = n > 0;
           none.textContent = `No members match “${find.value.trim()}”. Try part of a name, a badge or a rank.`;
+          printed.hidden = !find.value.trim();
+          printed.textContent = `Showing ${n} of ${who.length}: the members matching “${find.value.trim()}”.`;
         };
         find.onkeydown = (e) => { if (e.key === "Enter") e.preventDefault(); };
       }

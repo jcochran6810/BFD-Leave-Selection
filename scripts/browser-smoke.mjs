@@ -259,6 +259,7 @@ const sortBy = async (name, choice) => { await listHead(name).click(); await pag
 const find = statList.getByLabel("Find"), findCount = statList.locator("#stat-find-count");
 const byNumber = (dir) => (a, b) => dir * (Number(a) - Number(b));
 assert.equal(await findCount.textContent(), `${listRoster.length} of ${listRoster.length}`);
+assert.equal(await statList.getByRole("columnheader", { name: "Badge", exact: true }).count(), 1, "the arrow is not read out as part of the column's name");
 await find.fill("ramsey");                                        // part of a last name, any case
 assert.deepEqual(await listCol(3), ["3301"]);
 assert.equal(await findCount.textContent(), `1 of ${listRoster.length}`);
@@ -301,7 +302,16 @@ assert.ok(captains.length > 1 && (await listCol(5)).every((r) => r === "Captain"
 assert.deepEqual(captains, [...captains].sort(byNumber(-1)), "Find keeps the chosen order");
 await page.waitForTimeout(300);                                  // the arrows finish turning
 await shot("4c-admin-list-find-sort");
+// printed, the list is what is shown, with a line saying Find is in use (the Find box does not print)
+const findPrint = statList.locator("#stat-find-print");
+await page.emulateMedia({ media: "print" });
+assert.equal(await findPrint.textContent(), `Showing ${captains.length} of ${listRoster.length}: the members matching “captain”.`);
+assert.ok(await findPrint.isVisible() && await statList.locator(".si-find").isHidden());
+assert.equal(await statList.locator("tbody tr:visible").count(), captains.length);
+await page.emulateMedia({ media: "screen" });
+assert.ok(await findPrint.isHidden(), "the line is for paper only");
 await find.fill("");
+assert.ok(await findPrint.isHidden());
 await listHead("Badge").click();
 await page.getByRole("menuitem", { name: "Back to the original order" }).click();
 assert.deepEqual(await listCol(3), listRoster, "back to seniority order");
@@ -326,6 +336,22 @@ await listHead("Name").click();
 await page.getByRole("menu").waitFor();
 await page.mouse.click(5, 5);                                    // a click anywhere else closes it
 assert.equal(await page.getByRole("menu").count(), 0);
+// a short window: a header near the bottom opens its menu above it, all of it on screen
+await page.setViewportSize({ width: 1280, height: 560 });
+const rankHead = listHead("Rank date");
+await rankHead.evaluate((th) => window.scrollBy(0, th.getBoundingClientRect().bottom - window.innerHeight + 30));
+await rankHead.click();
+const menuBox = await page.getByRole("menu").boundingBox(), rankBox = await rankHead.boundingBox();
+assert.ok(menuBox.y >= 8 && menuBox.y + menuBox.height <= 552, `the whole menu is on screen (${JSON.stringify(menuBox)})`);
+assert.ok(menuBox.y + menuBox.height <= rankBox.y, "no room below the header: the menu opens above it");
+await page.keyboard.press("End");
+assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Back to the original order", "End: the last choice");
+await page.keyboard.press("Home");
+assert.match(await page.evaluate(() => document.activeElement?.textContent ?? ""), /A → Z/, "Home: the first choice");
+// the window changes size with the menu open: it closes and the keyboard is back on the header
+await page.setViewportSize({ width: 1280, height: 900 });
+await page.waitForFunction(() => !document.querySelector(".si-sort-menu"));
+assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Rank date");
 step("Administration: each list has a Find box (name either way round, badge, rank, battalion) and sorts by any column (numbers and dates by value, blanks last)");
 await page.click("#run");
 await page.waitForSelector("text=Sort and assign complete");
@@ -627,7 +653,21 @@ const [svLen, ptoLen] = sql(`select jsonb_array_length(s.sv), jsonb_array_length
 const late4405 = statList.locator("tbody tr").filter({ has: page.locator("td:nth-child(3)", { hasText: /^4405$/ }) });
 assert.match(await late4405.locator("td:nth-child(9)").textContent(), new RegExp(`^${svLen} of \\d+$`), "the late selection's SV, not 'to rank'");
 assert.equal(await late4405.locator("td:nth-child(10)").textContent(), ptoLen, "the late selection's PTO days");
-step("after the deadline: the Not yet submitted list marks the members who submitted after it");
+// the late selections sort by when they were saved, not by the words "Submitted 1/2/…" (a new year sorted first)
+sql(`update leave_selection.submissions s set submitted_at = v.at from public.firefighters f, (values
+       ('4403', now() + interval '1 hour'), ('1202', now() + interval '1 day'),
+       ('3301', date_trunc('year', now()) + interval '1 year 1 day 18 hours'), ('4402', date_trunc('year', now()) + interval '1 year 9 days 18 hours'),
+       ('2201', date_trunc('year', now()) + interval '1 year 1 month 18 hours'), ('4405', date_trunc('year', now()) + interval '1 year 11 months 18 hours')) v(badge, at)
+     where f.id = s.firefighter_id and f.badge_number = v.badge`);
+await page.reload();
+await page.waitForSelector("text=Open the roster in Station Insight");
+await listed("Not yet submitted");
+const byWhenSaved = ["4403", "1202", "3301", "4402", "2201", "4405"];
+await sortBy("SV to rank", /A → Z/);
+assert.deepEqual((await listCol(3)).slice(-6), byWhenSaved, "SV still to rank (low to high), then the late selections, oldest first");
+await sortBy("SV to rank", /Z → A/);
+assert.deepEqual((await listCol(3)).slice(0, 6), [...byWhenSaved].reverse(), "newest first");
+step("after the deadline: the Not yet submitted list marks the members who submitted after it, and sorts them by when");
 
 assert.deepEqual(errors, [], `page errors: ${errors.join("; ")}`);
 await browser.close();
