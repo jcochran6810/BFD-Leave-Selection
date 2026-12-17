@@ -54,7 +54,7 @@
 
   <section class="card">
     <h2>3 · Sort and assign</h2>
-    <p class="muted">Seniority vacation is awarded by hire date (1st choice, then 2nd, and so on). Single PTO is then awarded to captains by rank date, engineers by rank date, then firefighters and paramedics by hire date. At most 5 members may be on leave each day. Running this closes selections; it can be run again and replaces earlier results.</p>
+    <p class="muted">Seniority vacation is awarded by hire date (1st choice, then 2nd, and so on). Single PTO is then awarded to captains by rank date, engineers by rank date, then firefighters and paramedics by hire date. At most 5 members may be on leave in each half (AM and PM) of a shift; a full-shift leave counts in both. Running this closes selections; it can be run again and replaces earlier results.</p>
     <form method="post" action="{{ url_for('admin_run') }}" onsubmit="return confirm('Run sort and assign now? Selections will be closed.')">
       <button class="btn btn-primary btn-lg">Sort and assign</button>
     </form>
@@ -87,7 +87,7 @@
 
 <section class="card" id="blocked">
   <h2>Blocked slots <span class="pill">{{ blocks|length }} day{{ '' if blocks|length == 1 else 's' }}</span></h2>
-  <p class="muted">Take leave slots out of play on specific days, such as training or minimum-staffing days. Each day has {{ max_slots }} slots; blocking all {{ max_slots }} means no one can pick that day. Use “Through” to block a range of days at once. Blocking a day again replaces its earlier block.</p>
+  <p class="muted">Take leave slots out of play on specific days, such as training or minimum-staffing days. Each day has {{ max_slots }} slots in its AM half and {{ max_slots }} in its PM half; a full-shift leave uses one of each. Block the full shift, or only its AM or PM half; blocking all {{ max_slots }} means no one can pick that day (or half). Use “Through” to block a range of days at once. Blocking a day (or half) again replaces its earlier block.</p>
   {% for cat, msg in get_flashed_messages(with_categories=true) if cat.startswith('blk-') %}<div class="alert alert-{{ cat[4:] }}">{{ msg }}</div>{% endfor %}
   <form method="post" action="{{ url_for('admin_blocked') }}" class="row block-form">
     <input type="hidden" name="action" value="add">
@@ -98,6 +98,10 @@
     <label class="label-inline" for="blk-slots">Slots</label>
     <select class="input" id="blk-slots" name="slots">
       {% for n in range(1, max_slots + 1) %}<option value="{{ n }}" {{ 'selected' if n == max_slots }}>{{ 'All %d (no leave)'|format(n) if n == max_slots else n }}</option>{% endfor %}
+    </select>
+    <label class="label-inline" for="blk-part">Part</label>
+    <select class="input" id="blk-part" name="part">
+      <option value="full" selected>Full shift</option><option value="AM">AM half only</option><option value="PM">PM half only</option>
     </select>
     <input class="input blk-note" name="note" maxlength="80" placeholder="Note (optional), e.g. Training">
     <button class="btn btn-primary">Block</button>
@@ -111,8 +115,8 @@
       <tr>
         <td>{{ b.date[5:7] }}/{{ b.date[8:10] }}/{{ b.date[:4] }}{% if b.outside %} <span class="pill pill-err">outside period</span>{% endif %}</td>
         <td>{{ b.battalion }}-Battalion</td>
-        <td>{% if b.slots >= max_slots %}<span class="pill pill-err">All {{ max_slots }}</span>{% else %}{{ b.slots }}{% endif %}</td>
-        <td>{{ max_slots - b.slots }}</td>
+        <td>{% if b.am == b.pm %}{% if b.am >= max_slots %}<span class="pill pill-err">All {{ max_slots }}</span>{% else %}{{ b.am }}{% endif %}{% else %}{% for h, n in (('AM', b.am), ('PM', b.pm)) if n %}{{ ' · ' if not loop.first }}{% if n >= max_slots %}<span class="pill pill-err">All {{ max_slots }} {{ h }}</span>{% else %}{{ n }} {{ h }}{% endif %}{% endfor %}{% endif %}</td>
+        <td>{% if b.am == b.pm %}{{ max_slots - b.am }}{% else %}{{ max_slots - b.am }} AM · {{ max_slots - b.pm }} PM{% endif %}</td>
         <td>{{ b.note }}</td>
         <td><form method="post" action="{{ url_for('admin_blocked') }}"><input type="hidden" name="action" value="remove"><input type="hidden" name="date" value="{{ b.date }}"><button class="btn-link">Remove</button></form></td>
       </tr>

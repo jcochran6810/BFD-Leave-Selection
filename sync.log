@@ -1,0 +1,28 @@
+Original: https://github.com/texasfirehat/bfd-leave-selection @ 358c3b2 (was bd027c9)
+
+Changed in the original:
+M	README.md
+M	app.py
+M	apps-script/Code.gs
+M	apps-script/backend.js
+M	docs/js/app.js
+M	docs/js/rules.js
+M	docs/js/store.js
+M	docs/style.css
+M	logic.py
+M	static/app.js
+M	static/style.css
+M	templates/admin.html
+M	test_logic.py
+M	tests/rules.test.js
+M	tests/sheet_backend.test.js
+
+Merge by hand, then run `node scripts/legacy-unchanged.mjs --write`:
+- public/js/app.js: 1 place(s) where the original changed a line this project also edits (look for <<<<<<<)
+
+Check:
+- docs/js/rules.js changed: the database checks every submission with a port of rules.js (supabase/migrations). `pnpm test:db` compares them on thousands of cases; if it reports a difference, add a migration that changes the database check the same way.
+- docs/js/store.js changed: give public/js/store-stationinsight.js the same functions (`pnpm test` lists any the page calls that it lacks).
+- apps-script/ changed: not used here (Station Insight replaces the Google Sheet); compare its checks with the database's.
+
+Next: pnpm check, then pnpm test:db, then commit on a branch and open a pull request for the owner's review.

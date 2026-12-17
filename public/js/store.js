@@ -23,7 +23,7 @@
       const y = st.year || defaultYear;
       st.periodStart = `${y}-01-01`; st.periodEnd = `${y}-12-31`; delete st.year;
     }
-    db.blocked = db.blocked || {};  // {iso: {slots, note}}
+    db.blocked = db.blocked || {};  // {iso: {am, pm, note}} (older {slots, note} counts for both halves)
     return db;
   };
   const periodOf = (st) => ({ start: st.periodStart, end: st.periodEnd });
@@ -55,7 +55,7 @@
       if (errors.length) return { ok: false, errors };
       const submittedAt = new Date().toISOString();
       db.submissions[badge] = { sv: svDeclined ? [] : sv.map((b) => [...b].sort()), svDeclined: !!svDeclined, svFewer,
-        pto: [...pto].sort((a, b) => a.date.localeCompare(b.date)), submittedAt };
+        pto: pto.map((p) => ({ date: p.date, code: p.code, part: R.partOf(p) })).sort((a, b) => a.date.localeCompare(b.date)), submittedAt };
       save(db);
       return { ok: true, submittedAt };
     },
@@ -82,7 +82,15 @@
       save(db);
     },
     async setSetting(k, v) { const db = load(); db.settings[k] = v; save(db); },
-    async blockDays(dates, slots, note) { const db = load(); dates.forEach((d) => (db.blocked[d] = { slots, note })); save(db); },
+    /* A full-shift block sets both halves; an AM or PM block sets that half and keeps the other. */
+    async blockDays(dates, slots, note, part = "full") {
+      const db = load();
+      dates.forEach((d) => {
+        const b = R.blockOf(d, db.blocked);
+        db.blocked[d] = { am: part === "PM" ? b.AM : slots, pm: part === "AM" ? b.PM : slots, note };
+      });
+      save(db);
+    },
     async unblockDay(date) { const db = load(); delete db.blocked[date]; save(db); },
     async setPeriod(start, end) { const db = load(); db.settings.periodStart = start; db.settings.periodEnd = end; save(db); },
     async addSubmissions(map) {
@@ -159,7 +167,7 @@
       setRoster: (members) => call("setRoster", { members }, true),
       setSetting: (key, value) => call("setSetting", { key, value }, true),
       setPeriod: (start, end) => call("setPeriod", { start, end }, true),
-      blockDays: (dates, slots, note) => call("blockDays", { dates, slots, note }, true),
+      blockDays: (dates, slots, note, part = "full") => call("blockDays", { dates, slots, note, part }, true),
       unblockDay: (date) => call("unblockDay", { date }, true),
       saveResults: (results) => call("saveResults", { results }, true),
       clearSelections: () => call("clearSelections", {}, true),

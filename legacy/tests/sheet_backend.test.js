@@ -54,7 +54,16 @@ t("full cycle: roster, period, blocks, submissions, run, publish, results", () =
   A("blockDays", { dates: [R.addDays(d, 12)], slots: 5, note: "Training" });
   const m = ok(B.call({ action: "loadMember", badge: "3471" }));
   assert.strictEqual(m.nChoices, 3);
-  assert.deepStrictEqual(m.blocked[R.addDays(d, 12)], { slots: 5, note: "Training" });
+  assert.deepStrictEqual(m.blocked[R.addDays(d, 12)], { am: 5, pm: 5, note: "Training" });
+  // half-shift blocks: AM 2 then PM 5 on one day keeps both halves
+  A("blockDays", { dates: [R.addDays(d, 18)], slots: 2, note: "Drill", part: "AM" });
+  A("blockDays", { dates: [R.addDays(d, 18)], slots: 5, note: "Drill", part: "PM" });
+  assert.deepStrictEqual(ok(B.call({ action: "loadMember", badge: "3471" })).blocked[R.addDays(d, 18)], { am: 2, pm: 5, note: "Drill" });
+  assert.deepStrictEqual(B.sheets["Blocked Slots"]._cells()[2], [R.addDays(d, 18), "", "Drill", "2", "5"]);
+  assert.throws(() => A("blockDays", { dates: [R.addDays(d, 18)], slots: 2, part: "noon" }));
+  const pmBlocked = ok(B.call({ action: "submit", badge: "3471", sv: [], svDeclined: true, pto: [{ date: R.addDays(d, 18), code: "V", part: "PM" }] }));
+  assert.match(pmBlocked.errors[0], /PM half .* is blocked/);
+  A("unblockDay", { date: R.addDays(d, 18) });
 
   // invalid submissions are refused by the sheet, not just the browser
   const bad = ok(B.call({ action: "submit", badge: "3471", sv: [[d, R.addDays(d, 1)]], pto: [] }));
@@ -67,13 +76,14 @@ t("full cycle: roster, period, blocks, submissions, run, publish, results", () =
 
   // fewer SV choices plus PTO
   const good = ok(B.call({ action: "submit", badge: "3471", sv: [[d, R.addDays(d, 1)], [R.addDays(d, 6), R.addDays(d, 7)]], svFewer: true,
-    pto: [{ date: R.addDays(d, 19), code: "H" }] }));
+    pto: [{ date: R.addDays(d, 19), code: "H", part: "AM" }] }));
   assert.strictEqual(good.ok, true);
   const again = ok(B.call({ action: "loadMember", badge: "3471" })).submission;
-  assert.deepStrictEqual([again.sv.length, again.svFewer, again.svDeclined, again.pto[0].code], [2, true, false, "H"]);
+  assert.deepStrictEqual([again.sv.length, again.svFewer, again.svDeclined, again.pto[0].code, again.pto[0].part], [2, true, false, "H", "AM"]);
   const row = B.sheets.Selections._cells()[1];
   assert.deepStrictEqual(row.slice(0, 2), ["3471", "Johnson, John"]);
   assert.strictEqual(row[4], "Yes");
+  assert.match(row[6], / H-AM$/);
   // a second member, everything else via the random demo helper
   const rnd = R.rng(3);
   let accepted = 1;
@@ -103,6 +113,9 @@ t("full cycle: roster, period, blocks, submissions, run, publish, results", () =
   const mine = ok(B.call({ action: "results", badge: "3471" }));
   assert.strictEqual(mine.published, true);
   assert.deepStrictEqual(mine.awards.map((a) => a.date), [d, R.addDays(d, 1), R.addDays(d, 19)]);
+  assert.deepStrictEqual(mine.awards.map((a) => a.part), ["full", "full", "AM"]);
+  assert.ok(B.sheets.Awards._cells().slice(1).some((r) => r[0] === "3471" && r[6] === "AM"));
+  assert.strictEqual(B.sheets.Awards._cells()[0][6], "Part");
   assert.throws(() => A("setSetting", { key: "periodStart", value: "x" }));
 
   A("unblockDay", { date: R.addDays(d, 12) });
@@ -125,8 +138,12 @@ t("hand edits in the sheet are tolerated", () => {
   const mem = ok(B.call({ action: "adminState", token })).members;
   assert.ok(mem["0042"]);
   assert.strictEqual(mem["0042"].hire_date, "2015-03-04");
+  // a Blocked Slots tab from before half shifts (three columns) still reads, and gets the new headers
   B.sheets["Blocked Slots"]._set([["Date", "Slots Blocked", "Note"], [new Date("2027-01-02"), 9, "x"], ["junk", "2", ""]]);
-  assert.deepStrictEqual(ok(B.call({ action: "loadMember", badge: "0042" })).blocked, { "2027-01-02": { slots: 5, note: "x" } });
+  B.ctx.HEADERS_CHECKED_ = {};  // each Apps Script request starts fresh
+  const B2 = B;
+  assert.deepStrictEqual(ok(B2.call({ action: "loadMember", badge: "0042" })).blocked, { "2027-01-02": { am: 5, pm: 5, note: "x" } });
+  assert.deepStrictEqual(B2.sheets["Blocked Slots"]._cells()[0], ["Date", "Slots Blocked", "Note", "AM Slots Blocked", "PM Slots Blocked"]);
 });
 
 console.log(`\n${n} passed`);
