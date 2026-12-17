@@ -27,6 +27,14 @@ describe("password reset without leaving Leave Selection", () => {
     expect(forgot).toContain('href="/forgot-password"');
   });
 
+  it("a second emailed link opened in the same tab replaces the first, with a fresh form", () => {
+    const reset = readFileSync("src/app/reset-password/reset-form.tsx", "utf8");
+    expect(reset).toContain('window.addEventListener("hashchange", listener)');
+    expect(reset).toContain('window.removeEventListener("hashchange", listener)');
+    expect(reset).toContain("useSyncExternalStore(onNewLink, linkHash, () => null)");
+    expect(reset).toContain('key={hash ?? ""}');
+  });
+
   it("after a set-up, the sign-in form opens with the department code filled in", () => {
     const reset = readFileSync("src/app/reset-password/reset-form.tsx", "utf8");
     const signIn = readFileSync("src/app/sign-in/sign-in-form.tsx", "utf8");

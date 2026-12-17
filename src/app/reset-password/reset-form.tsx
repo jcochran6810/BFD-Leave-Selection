@@ -11,19 +11,40 @@ import { PASSWORD_RULES_TEXT, completeReset, passwordProblem, tokenFromHash } fr
 const KEY = "ls:department";
 type Done = { setup: boolean; department: string | null; signInName: string | null };
 
-// Read the link's #fragment once, then take it out of the address bar and history.
+// Read the link's #fragment, then take it out of the address bar and history.
+// A second emailed link opened in this same tab arrives as a hashchange on this
+// page: it replaces the first, and the form starts afresh (code review, 2026-12-16).
 let captured: string | null = null;
-function linkHash(): string {
-  if (captured === null) {
-    captured = window.location.hash;
-    if (captured) window.history.replaceState(null, "", window.location.pathname);
+function takeHash(): void {
+  const h = window.location.hash;
+  if (h) {
+    captured = h;
+    window.history.replaceState(null, "", window.location.pathname);
+  } else if (captured === null) {
+    captured = "";
   }
-  return captured;
 }
-const noSubscribe = () => () => {};
+function linkHash(): string {
+  if (captured === null) takeHash();
+  return captured as string;
+}
+function onNewLink(notify: () => void) {
+  const listener = () => {
+    if (!window.location.hash) return;
+    takeHash();
+    notify();
+  };
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+}
 
 export function ResetForm({ stationInsight }: { stationInsight: string }) {
-  const hash = useSyncExternalStore(noSubscribe, linkHash, () => null);
+  const hash = useSyncExternalStore(onNewLink, linkHash, () => null);
+  // A new link is a new form: nothing typed or answered for the old one carries over.
+  return <ResetFormFor key={hash ?? ""} hash={hash} stationInsight={stationInsight} />;
+}
+
+function ResetFormFor({ hash, stationInsight }: { hash: string | null; stationInsight: string }) {
   const token = hash === null ? undefined : tokenFromHash(hash);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
