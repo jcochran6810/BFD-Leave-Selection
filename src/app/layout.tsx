@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Analytics } from "@vercel/analytics/next";
+import { PageAnalytics } from "@/components/page-analytics";
 
 export const metadata: Metadata = {
   title: "Leave Selection · Station Insight",
@@ -17,7 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         {children}
         {/* Vercel Web Analytics: page views only, no cookies, nothing about who is signed in. */}
-        <Analytics />
+        <PageAnalytics />
       </body>
     </html>
   );
