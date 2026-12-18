@@ -1,0 +1,302 @@
+{
+ "awards": [
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2001",
+   "battalion": "A",
+   "choice": null,
+   "code": "V",
+   "date": "2028-01-19",
+   "first": "First2",
+   "last": "Last02",
+   "note": "",
+   "origin": "draw",
+   "overCap": false,
+   "part": "full",
+   "rank": "Firefighter"
+  },
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2003",
+   "battalion": "A",
+   "choice": null,
+   "code": "H",
+   "date": "2028-01-31",
+   "first": "First4",
+   "last": "Last04",
+   "note": "Covering – Station 2 “ok” é ✓ 🚒",
+   "origin": "manual",
+   "overCap": false,
+   "part": "AM",
+   "rank": "Firefighter"
+  },
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2001",
+   "battalion": "A",
+   "choice": 1,
+   "code": "SV",
+   "date": "2028-04-24",
+   "first": "First2",
+   "last": "Last02",
+   "note": "",
+   "origin": "draw",
+   "overCap": false,
+   "part": "full",
+   "rank": "Firefighter"
+  },
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2001",
+   "battalion": "A",
+   "choice": 1,
+   "code": "SV",
+   "date": "2028-04-25",
+   "first": "First2",
+   "last": "Last02",
+   "note": "",
+   "origin": "draw",
+   "overCap": false,
+   "part": "full",
+   "rank": "Firefighter"
+  }
+ ],
+ "blocked": {
+  "2028-01-25": {
+   "am": 2,
+   "note": "Training",
+   "pm": 2
+  },
+  "2028-02-06": {
+   "am": 1,
+   "note": "Drill",
+   "pm": 0
+  },
+  "2028-02-12": {
+   "am": 1,
+   "note": "Drill",
+   "pm": 0
+  },
+  "2028-03-01": {
+   "am": 1,
+   "note": "",
+   "pm": 1
+  }
+ },
+ "deadline": "",
+ "department": "Baytown Fire Department",
+ "departmentId": "11111111-1111-1111-1111-111111111111",
+ "log": [
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2002",
+   "by": "First1 Last01",
+   "choice": null,
+   "code": "V",
+   "date": "2028-01-19",
+   "first": "First3",
+   "last": "Last03",
+   "origin": "draw",
+   "overCap": false,
+   "part": "full",
+   "reason": "Asked to cancel",
+   "what": "Removed"
+  },
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2003",
+   "by": "First1 Last01",
+   "choice": null,
+   "code": "H",
+   "date": "2028-01-31",
+   "first": "First4",
+   "last": "Last04",
+   "origin": "manual",
+   "overCap": false,
+   "part": "AM",
+   "reason": "Covering – Station 2 “ok” é ✓ 🚒",
+   "what": "Awarded"
+  },
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2002",
+   "by": "First1 Last01",
+   "choice": null,
+   "code": "V",
+   "date": "2028-01-19",
+   "first": "First3",
+   "last": "Last03",
+   "origin": "draw",
+   "overCap": false,
+   "part": "full",
+   "reason": "",
+   "what": "Awarded"
+  },
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2001",
+   "by": "First1 Last01",
+   "choice": null,
+   "code": "V",
+   "date": "2028-01-19",
+   "first": "First2",
+   "last": "Last02",
+   "origin": "draw",
+   "overCap": false,
+   "part": "full",
+   "reason": "",
+   "what": "Awarded"
+  },
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2001",
+   "by": "First1 Last01",
+   "choice": 1,
+   "code": "SV",
+   "date": "2028-04-25",
+   "first": "First2",
+   "last": "Last02",
+   "origin": "draw",
+   "overCap": false,
+   "part": "full",
+   "reason": "",
+   "what": "Awarded"
+  },
+  {
+   "at": "Thu 12/17/2026 11:27 PM",
+   "badge": "2001",
+   "by": "First1 Last01",
+   "choice": 1,
+   "code": "SV",
+   "date": "2028-04-24",
+   "first": "First2",
+   "last": "Last02",
+   "origin": "draw",
+   "overCap": false,
+   "part": "full",
+   "reason": "",
+   "what": "Awarded"
+  }
+ ],
+ "notAwarded": {
+  "ptoDenied": [
+   {
+    "badge": "2001",
+    "code": "V",
+    "date": "2028-01-31",
+    "first": "First2",
+    "last": "Last02",
+    "part": "PM",
+    "reason": "PM half full"
+   }
+  ],
+  "svReview": []
+ },
+ "period": {
+  "end": "2028-12-31",
+  "start": "2028-01-01"
+ },
+ "posted": true,
+ "postedAt": "Thu 12/17/2026 11:27 PM",
+ "published": true,
+ "selections": [
+  {
+   "badge": "2001",
+   "battalion": "A",
+   "first": "First2",
+   "kind": "On time",
+   "last": "Last02",
+   "pto": [
+    {
+     "code": "V",
+     "date": "2028-01-19",
+     "part": "full"
+    },
+    {
+     "code": "V",
+     "date": "2028-01-31",
+     "part": "PM"
+    }
+   ],
+   "rank": "Firefighter",
+   "submittedAt": "Thu 12/17/2026 11:27 PM",
+   "sv": [
+    [
+     "2028-04-24",
+     "2028-04-25"
+    ],
+    [
+     "2028-04-30",
+     "2028-05-01"
+    ],
+    [
+     "2028-05-06",
+     "2028-05-07"
+    ]
+   ],
+   "svDeclined": false,
+   "svFewer": false
+  },
+  {
+   "badge": "2002",
+   "battalion": "A",
+   "first": "First3",
+   "kind": "On time",
+   "last": "Last03",
+   "pto": [
+    {
+     "code": "V",
+     "date": "2028-01-19",
+     "part": "full"
+    }
+   ],
+   "rank": "Firefighter",
+   "submittedAt": "Thu 12/17/2026 11:27 PM",
+   "sv": [],
+   "svDeclined": true,
+   "svFewer": false
+  },
+  {
+   "badge": "2004",
+   "battalion": "A",
+   "first": "First5",
+   "kind": "On time",
+   "last": "Last05",
+   "pto": [
+    {
+     "code": "V",
+     "date": "2028-03-01",
+     "part": "full"
+    }
+   ],
+   "rank": "Firefighter",
+   "submittedAt": "Thu 12/17/2026 11:27 PM",
+   "sv": [],
+   "svDeclined": true,
+   "svFewer": false
+  },
+  {
+   "badge": "2005",
+   "battalion": "A",
+   "first": "First6",
+   "kind": "On time",
+   "last": "Last06",
+   "pto": [
+    {
+     "code": "V",
+     "date": "2028-03-07",
+     "part": "full"
+    }
+   ],
+   "rank": "Firefighter",
+   "submittedAt": "Thu 12/17/2026 11:27 PM",
+   "sv": [],
+   "svDeclined": true,
+   "svFewer": false
+  }
+ ],
+ "sortedAt": "Thu 12/17/2026 11:27 PM",
+ "timezone": "America/Chicago",
+ "updated": "Thu 12/17/2026 11:27 PM",
+ "version": 1797571649112174
+}

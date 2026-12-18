@@ -83,7 +83,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           passed=true; report=""
-          for c in test:legacy-unchanged lint typecheck test test:db build; do
+          for c in test:legacy-unchanged test:sheet-script lint typecheck test test:db build; do
             if pnpm "$c" > "check.log" 2>&1; then report="$report✅ pnpm $c<br>"
             else passed=false; report="$report❌ pnpm $c<br>"; echo "::group::pnpm $c (failed)"; tail -60 check.log; echo "::endgroup::"; fi
           done

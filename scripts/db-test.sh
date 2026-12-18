@@ -18,6 +18,7 @@ node scripts/gen-rules-parity.mjs "${LS_PARITY_CASES:-8000}" > "$PARITY"
 fresh() {
   "${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
   "${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql >/dev/null
+  "${PSQL[@]}" -d ls_stub -f supabase/local/supabase-platform-stub.sql >/dev/null
   "${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
   local m
   # each migration in one transaction, as in production: it applies whole or not at all
@@ -84,3 +85,27 @@ fi
   && [ "$("${PSQL[@]}" -At -d ls_stub -c "select count(*) from pg_attribute where attrelid = 'leave_selection.blocked_days'::regclass and attname in ('am', 'pm')")" = 0 ] \
   || { echo "✗ a refused 0005 must change and record nothing" >&2; exit 1; }
 echo "  Σ 0005: refuses before 0004, changes and records nothing"
+
+# 0006 refuses (and changes and records nothing) without pg_net, and before 0005
+"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/supabase-platform-stub.sql -c "set client_min_messages = warning" -c "drop schema net cascade" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
+for m in supabase/migrations/000[12345]_*.sql; do "${PSQL[@]}" --single-transaction -d ls_stub -f "$m" >/dev/null; done
+if "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0006_sheet_mirror.sql >/dev/null 2>&1; then
+  echo "✗ 0006 must refuse to run without pg_net" >&2; exit 1
+fi
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select count(*) from leave_selection.schema_migrations where version = '0006_sheet_mirror'")" = 0 ] \
+  && [ "$("${PSQL[@]}" -At -d ls_stub -c "select to_regclass('leave_selection_private.sheet_mirrors') is null and not exists (select 1 from pg_trigger where tgname = 'sheet_mirror_changed') and not exists (select 1 from cron.job)")" = t ] \
+  || { echo "✗ a refused 0006 must change and record nothing" >&2; exit 1; }
+"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/supabase-platform-stub.sql >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
+for m in supabase/migrations/000[1234]_*.sql; do "${PSQL[@]}" --single-transaction -d ls_stub -f "$m" >/dev/null; done
+if "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0006_sheet_mirror.sql >/dev/null 2>&1; then
+  echo "✗ 0006 must refuse to run before 0005" >&2; exit 1
+fi
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select to_regclass('leave_selection_private.sheet_mirrors') is null and not exists (select 1 from cron.job)")" = t ] \
+  || { echo "✗ a refused 0006 must change and record nothing" >&2; exit 1; }
+echo "  Σ 0006: refuses without pg_net or before 0005, changes and records nothing"

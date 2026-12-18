@@ -57,6 +57,8 @@ jobs:
       - run: pnpm typecheck
       - name: The original site is used as is (only the reviewed edits)
         run: pnpm test:legacy-unchanged
+      - name: The Google Sheet's script is built from the current rules.js
+        run: pnpm test:sheet-script
       - name: Unit tests and the original site's own rules tests
         run: pnpm test
       - name: Database tests (migrations, access, rules parity with rules.js)

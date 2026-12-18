@@ -80,7 +80,20 @@ The owner of this project currently has **view only**, so the sheet owner must d
 3. **Setup:** `bfdbatt1` shares the sheet with the project owner as **Editor**; Claude then creates
    the tabs and the script, and the owner only clicks Deploy and pastes the web app address back.
 
+### As built (2026-12-18)
+- `supabase/migrations/0006_sheet_mirror.sql`: deferred triggers on selections, reselections,
+  results, the awards ledger, blocked days, settings, postings and open-slot rounds send one signed
+  copy per committed save (`pg_net`); a save never fails because of it. A `pg_cron` job every
+  minute confirms Google's answer and resends (waiting 1, 2, 4, 8, then 15 minutes after failures),
+  and sends the whole copy once a day. The key is in Supabase Vault.
+- `integrations/google-sheet/Code.gs`: the sheet's script (menu: Connect, Status, Make a new key).
+  The owner connects it by running one line in the Supabase SQL editor (so the key never passes
+  through chat): [SETUP.md](../../integrations/google-sheet/SETUP.md).
+- Tests: `supabase/tests/05_sheet_mirror.sql` (database), `src/lib/sheet-mirror.test.ts` (the
+  script, against a stand-in for Google).
+
 ### Notes
-- The sheet's time zone is "GMT"; set it to Central (File › Settings) so times read correctly.
+- Dates are written as dates in the sheet's own time zone, and times as Central time text, so the
+  sheet's time zone setting does not matter.
 - The sheet will hold member names and leave dates: keep it shared only with those who should see it.
 - Build after Patrick's half-shift update (section 1), so the sheet has the AM/PM column from day one.
