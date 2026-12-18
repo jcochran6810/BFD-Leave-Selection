@@ -164,4 +164,29 @@ t("names saved before the suffix fix are repaired when read", () => {
   const ok = { first: "Paul B", last: "Munoz" };
   assert.strictEqual(R.tidyName(ok), ok);
 });
+t("half shifts: AM/PM slots, half blocks, calendar cells", () => {
+  const d = firstDay1("C", "2027-02-01"), m = {};
+  for (let i = 1; i <= 11; i++) { const b = String(i).padStart(4, "0"); m[b] = { ...mk(b, "C", "Firefighter", `20${10 + i}-01-01`), last: `N${i}` }; }
+  const subs = (parts) => Object.fromEntries(Object.keys(m).sort().map((b, i) => [b, { sv: [], svDeclined: true, pto: parts[i] ? [{ date: d, code: "V", part: parts[i] }] : [] }]));
+  let r = R.assign(m, subs([...Array(5).fill("AM"), ...Array(5).fill("PM"), "full"]), P27);
+  assert.strictEqual(r.awards.length, 10);
+  assert.strictEqual(r.ptoDenied[0].reason, "Day full (5 on leave)");
+  r = R.assign(m, subs(["full", "full", "full", "full", "AM", "AM", "PM", "PM"]), P27);
+  assert.deepStrictEqual(r.awards.map((a) => a.part), ["full", "full", "full", "full", "AM", "PM"]);
+  assert.deepStrictEqual(r.ptoDenied.map((x) => x.reason), ["AM half full (5 on leave)", "PM half full (5 on leave)"]);
+  const blocked = { [d]: { am: 5, pm: 2, note: "Drill" } };
+  assert.strictEqual(R.openSlots(d, blocked, 5, "AM"), 0);
+  assert.strictEqual(R.openSlots(d, blocked, 5, "PM"), 3);
+  assert.strictEqual(R.openSlots(d, blocked), 0);
+  assert.match(R.checkSubmission(m["0001"], [], [{ date: d, code: "V", part: "full" }], P27, true, blocked)[0], /AM half/);
+  assert.deepStrictEqual(R.checkSubmission(m["0001"], [], [{ date: d, code: "H", part: "PM" }], P27, true, blocked), []);
+  r = R.assign(m, subs(["AM", "PM", "PM", "PM", "PM"]), P27, blocked);
+  assert.strictEqual(r.ptoDenied[0].reason, "AM half blocked by admin (Drill)");
+  assert.strictEqual(r.ptoDenied[1].reason, "PM half full (3 on leave; 2 slot(s) blocked)");
+  assert.deepStrictEqual(R.blockOf(d, { [d]: { slots: 3 } }), { AM: 3, PM: 3, note: "" });
+  const b2 = { [d]: { am: 2, pm: 1, note: "Drill" } };
+  r = R.assign(m, subs(["full", "AM", "PM", "PM"]), P27, b2);
+  assert.deepStrictEqual(R.dayCells(r.awards, R.blockOf(d, b2), m),
+    ["N1, F. V", "N2, F. V-AM / N3, F. V-PM", "BLOCKED AM / N4, F. V-PM", null, "BLOCKED – Drill"]);
+});
 console.log(`\n${n} passed`);

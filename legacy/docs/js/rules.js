@@ -72,12 +72,38 @@
     return null;
   }
 
-  // ---- Blocked slots: admins take 1-5 of a day's slots out of play. blocked = {iso: {slots, note}} ----
-  const openSlots = (iso, blocked, cap = MAX_PER_DAY) => Math.max(0, cap - ((blocked && blocked[iso] && blocked[iso].slots) || 0));
-  function blockedMsg(iso, blocked) {
-    if (openSlots(iso, blocked) > 0) return null;
-    const note = blocked[iso].note;
-    return `${fmt(iso)} is blocked: no leave is available that day${note ? ` (${note})` : ""}.`;
+  // ---- Half shifts and blocked slots (same as logic.py) ----
+  // Leave is a full shift or its AM or PM half. Each half has MAX_PER_DAY slots: a full-shift leave uses one AM
+  // and one PM slot, a half-shift leave one slot in its half. Admins take 1-5 slots out of play for the whole
+  // shift or one half: blocked = {iso: {am, pm, note}} (an older {slots} means both halves).
+  const PARTS = ["full", "AM", "PM"];
+  const partOf = (p) => {
+    const v = String((p && typeof p === "object" ? p.part : p) ?? "").trim().toUpperCase();
+    return v === "AM" || v === "PM" ? v : "full";
+  };
+  const halves = (part) => (partOf(part) === "full" ? ["AM", "PM"] : [partOf(part)]);
+  /* V, H or SV for a full shift; V-AM, H-PM ... for a half. */
+  const codeLabel = (code, part) => (partOf(part) === "full" ? code : `${code}-${partOf(part)}`);
+  const PART_NAMES = { full: "Full shift", AM: "AM half", PM: "PM half" };
+  function blockOf(iso, blocked) {
+    const b = blocked && blocked[iso];
+    if (!b) return { AM: 0, PM: 0, note: "" };
+    const s = Number(b.slots) || 0;
+    return { AM: b.am == null || b.am === "" ? s : Number(b.am), PM: b.pm == null || b.pm === "" ? s : Number(b.pm), note: b.note || "" };
+  }
+  /* Slots left after admin blocks; for a full shift, the tighter half. */
+  const openSlots = (iso, blocked, cap = MAX_PER_DAY, part = "full") => {
+    const b = blockOf(iso, blocked);
+    return Math.max(0, cap - Math.max(...halves(part).map((h) => b[h])));
+  };
+  function blockedMsg(iso, blocked, part = "full") {
+    if (openSlots(iso, blocked, MAX_PER_DAY, part) > 0) return null;
+    const b = blockOf(iso, blocked), note = b.note ? ` (${b.note})` : "";
+    const shut = ["AM", "PM"].filter((h) => b[h] >= MAX_PER_DAY);
+    if (shut.length === 2) return `${fmt(iso)} is blocked: no leave is available that day${note}.`;
+    const h = shut[0], other = h === "AM" ? "PM" : "AM";
+    if (partOf(part) === "full") return `The ${h} half of ${fmt(iso)} is blocked${note}, so a full shift can't be taken; only the ${other} half is open.`;
+    return `The ${h} half of ${fmt(iso)} is blocked: no leave is available then${note}.`;
   }
 
   /* Whole years from hire to `on` (ISO dates; a Feb 29 hire's anniversary is Mar 1). */
@@ -108,9 +134,10 @@
     const seen = new Set();
     for (const p of pto || []) {
       if (p.code !== "V" && p.code !== "H") errors.push(`PTO on ${p.date} must be coded V or H.`);
+      if (![undefined, null, "", "full", "AM", "PM"].includes(p.part)) errors.push(`PTO on ${p.date} must be a full shift, AM half or PM half.`);
       if (seen.has(p.date)) errors.push(`PTO on ${fmt(p.date)} was entered twice.`);
       seen.add(p.date);
-      const e = checkDay(p.date, member.battalion, period) || blockedMsg(p.date, blocked);
+      const e = checkDay(p.date, member.battalion, period) || blockedMsg(p.date, blocked, partOf(p));
       if (e) errors.push(`PTO: ${e}`);
     }
     return errors;
@@ -134,15 +161,17 @@
   const byPto = (a, b) => cmpKeys(ptoKey(a), ptoKey(b));
 
   // ---- Sort and assign ----
-  /* members: {badge: member}; subs: {badge: {sv: [[iso..], ... up to 5], pto: [{date, code}]}} */
+  /* members: {badge: member}; subs: {badge: {sv: [[iso..], ... up to 5], pto: [{date, code, part}]}}
+     (part "full", "AM" or "PM"; missing means full). Each half of a day holds `cap` leaves. */
   function assign(members, subs, period, blocked = {}, cap = MAX_PER_DAY) {
     const res = { awards: [], svReview: [], ptoDenied: [] };
-    const taken = {}, hasLeave = {};
-    const isFull = (d) => (taken[d] || []).length >= openSlots(d, blocked, cap);
-    const grant = (badge, date, code, source, choice) => {
-      (taken[date] = taken[date] || []).push(badge);
+    const taken = {}, hasLeave = {};   // taken: {"iso AM": n, "iso PM": n}
+    const fullHalves = (d, part = "full") => halves(part).filter((h) => (taken[`${d} ${h}`] || 0) >= openSlots(d, blocked, cap, h));
+    const isFull = (d, part = "full") => fullHalves(d, part).length > 0;
+    const grant = (badge, date, code, source, choice, part = "full") => {
+      halves(part).forEach((h) => { taken[`${date} ${h}`] = (taken[`${date} ${h}`] || 0) + 1; });
       (hasLeave[badge] = hasLeave[badge] || new Set()).add(date);
-      res.awards.push({ badge, date, code, source, choice: choice ?? null });
+      res.awards.push({ badge, date, code, source, choice: choice ?? null, part });
     };
     const withSubs = Object.keys(subs).filter((b) => members[b]).map((b) => members[b]);
 
@@ -158,7 +187,7 @@
         if (err) { notes.push(`Choice ${i + 1} no longer valid: ${err}`); return; }
         const shut = days.filter((d) => openSlots(d, blocked, cap) === 0);
         if (shut.length) { notes.push(`Choice ${i + 1} blocked on ${shut.map(fmt).join(", ")}`); return; }
-        const full = days.filter(isFull);
+        const full = days.filter((d) => isFull(d));
         if (full.length) { notes.push(`Choice ${i + 1} full on ${full.map(fmt).join(", ")}`); return; }
         days.forEach((d) => grant(m.badge, d, "SV", "SV", i + 1));
         done = true;
@@ -169,18 +198,19 @@
     // 2. Single PTO: captains (rank date), engineers (rank date), firefighters and paramedics (hire date), others last.
     for (const m of [...withSubs].sort(byPto)) {
       for (const p of [...(subs[m.badge].pto || [])].sort((a, b) => cmp(a.date, b.date))) {
+        const part = partOf(p), where = (hs) => (hs.length === 2 ? "Day" : `${hs[0]} half`);
         let reason = checkDay(p.date, m.battalion, period);
         if (!reason && hasLeave[m.badge] && hasLeave[m.badge].has(p.date)) reason = "Already awarded SV that day";
-        if (!reason && openSlots(p.date, blocked, cap) === 0) {
-          const note = blocked[p.date].note;
-          reason = `Day blocked by admin${note ? ` (${note})` : ""}`;
+        if (!reason && openSlots(p.date, blocked, cap, part) === 0) {
+          const shut = halves(part).filter((h) => openSlots(p.date, blocked, cap, h) === 0), note = blockOf(p.date, blocked).note;
+          reason = `${where(shut)} blocked by admin${note ? ` (${note})` : ""}`;
         }
-        if (!reason && isFull(p.date)) {
-          const n = openSlots(p.date, blocked, cap);
-          reason = n === cap ? `Day full (${n} on leave)` : `Day full (${n} on leave; ${cap - n} slot(s) blocked)`;
+        if (!reason && isFull(p.date, part)) {
+          const hs = fullHalves(p.date, part), n = openSlots(p.date, blocked, cap, hs[0]);
+          reason = n === cap ? `${where(hs)} full (${n} on leave)` : `${where(hs)} full (${n} on leave; ${cap - n} slot(s) blocked)`;
         }
-        if (reason) res.ptoDenied.push({ badge: m.badge, date: p.date, code: p.code, reason });
-        else grant(m.badge, p.date, p.code, "PTO");
+        if (reason) res.ptoDenied.push({ badge: m.badge, date: p.date, code: p.code, part, reason });
+        else grant(m.badge, p.date, p.code, "PTO", null, part);
       }
     }
     return res;
@@ -309,6 +339,24 @@
     return ws;
   }
 
+  /* The five Leave cells of one calendar day (same as logic.day_cells). Full-shift leaves first, then AM and PM
+     halves paired in one cell ("Smith, J. V-AM / Doe, K. H-PM"), with a half's blocked slots as "BLOCKED AM"/
+     "BLOCKED PM" and slots blocked for the whole shift as "BLOCKED" (+ note) from the right. */
+  function dayCells(awards, blk, members) {
+    const label = (a) => `${shortName(members[a.badge])} ${codeLabel(a.code, a.part)}`;
+    const am = Math.min(blk.AM, MAX_PER_DAY), pm = Math.min(blk.PM, MAX_PER_DAY), common = Math.min(am, pm);
+    const q = { AM: awards.filter((a) => partOf(a) === "AM").map(label), PM: awards.filter((a) => partOf(a) === "PM").map(label) };
+    for (let k = common; k < am; k++) q.AM.push("BLOCKED AM");
+    for (let k = common; k < pm; k++) q.PM.push("BLOCKED PM");
+    let cells = awards.filter((a) => partOf(a) === "full").map(label);
+    for (let i = 0; i < Math.max(q.AM.length, q.PM.length); i++) cells.push([q.AM[i], q.PM[i]].filter(Boolean).join(" / "));
+    const room = MAX_PER_DAY - common;
+    cells = cells.slice(0, room);
+    while (cells.length < room) cells.push(null);
+    for (let k = 0; k < common; k++) cells.push(`BLOCKED${blk.note ? ` – ${blk.note}` : ""}`);
+    return cells;
+  }
+
   /* declined: {badge: ISO time the member submitted, declining SV} */
   function buildCalendar(ExcelJS, members, res, period, submitted, declined = {}, blocked = {}) {
     const wb = new ExcelJS.Workbook();
@@ -317,12 +365,7 @@
     Object.values(byDay).forEach((v) => v.sort((a, b) => (a.source === "SV" ? 0 : 1) - (b.source === "SV" ? 0 : 1)));
     const rows = [];
     for (let d = period.start; d <= period.end; d = addDays(d, 1)) {
-      const leaves = (byDay[d] || []).slice(0, MAX_PER_DAY).map((a) => `${shortName(members[a.badge])} ${a.code}`);
-      while (leaves.length < 5) leaves.push(null);
-      // Blocked slots fill the leave columns from the right: "BLOCKED" (+ note).
-      const blk = blocked[d], nblk = blk ? Math.min(blk.slots, MAX_PER_DAY) : 0;
-      for (let k = 0; k < nblk; k++) leaves[4 - k] = `BLOCKED${blk.note ? ` – ${blk.note}` : ""}`;
-      rows.push([xDate(d), ...leaves, `${battOn(d)}-Battalion`]);
+      rows.push([xDate(d), ...dayCells(byDay[d] || [], blockOf(d, blocked), members), `${battOn(d)}-Battalion`]);
     }
     const ws = sheet(wb, "Leave Calendar", ["Date", "Leave 1", "Leave 2", "Leave 3", "Leave 4", "Leave 5", "On Duty"],
       rows, [17, 22, 22, 22, 22, 22, 13], { 1: "ddd mm/dd/yyyy" });
@@ -332,10 +375,11 @@
       row.eachCell({ includeEmpty: true }, (cell) => {
         cell.border = { bottom: { style: "thin", color: { argb: "FFD0D0D0" } } };
         if (b === "B") cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: LIGHT } };
-        if (String(cell.value || "").startsWith("BLOCKED")) {
+        const v = typeof cell.value === "string" ? cell.value : "";
+        if (v && v.split(" / ").every((x) => x.startsWith("BLOCKED"))) {
           cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF7F7F7F" } };
           cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
-        }
+        } else if (v.includes("BLOCKED")) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9D9D9" } };
       });
     });
     ws.autoFilter = `A1:G${rows.length + 1}`;
@@ -347,13 +391,13 @@
         ...ORD.slice(0, MAX_CHOICES).map((_, i) => (x.choices[i] ? [...x.choices[i]].sort().map(fmt).join(", ") : "")), x.reason]),
       [16, 14, 8, 13, 14, 12, ...Array(MAX_CHOICES).fill(40), 60], { 6: "mm/dd/yyyy" });
     sheet(wb, "PTO Denied", ["Last", "First", "Badge", "Battalion", "Rank", "Date", "Code", "Reason"],
-      res.ptoDenied.map((x) => [...who(x.badge), xDate(x.date), x.code, x.reason]),
-      [16, 14, 8, 13, 14, 16, 7, 50], { 6: "ddd mm/dd/yyyy" });
-    const awardRows = res.awards.map((a) => [...who(a.badge), xDate(a.date), a.code,
+      res.ptoDenied.map((x) => [...who(x.badge), xDate(x.date), codeLabel(x.code, x.part), x.reason]),
+      [16, 14, 8, 13, 14, 16, 8, 50], { 6: "ddd mm/dd/yyyy" });
+    const awardRows = res.awards.map((a) => [...who(a.badge), xDate(a.date), codeLabel(a.code, a.part),
       a.source === "SV" ? `SV choice ${a.choice}` : "Single PTO", a.date])
       .sort((p, q) => cmpKeys([p[0], p[1], p[8]], [q[0], q[1], q[8]])).map((r) => r.slice(0, 8));
     sheet(wb, "Awards by Member", ["Last", "First", "Badge", "Battalion", "Rank", "Date", "Code", "Basis"],
-      awardRows, [16, 14, 8, 13, 14, 16, 7, 14], { 6: "ddd mm/dd/yyyy" });
+      awardRows, [16, 14, 8, 13, 14, 16, 8, 14], { 6: "ddd mm/dd/yyyy" });
     sheet(wb, "SV Declined", ["Last", "First", "Badge", "Battalion", "Rank", "Hire Date", "Declined On"],
       Object.keys(declined).filter((b) => members[b]).map((b) => members[b]).sort(bySeniority)
         .map((m) => [...who(m.badge), xDate(m.hire_date), xDate(declined[m.badge].slice(0, 10))]),
@@ -411,7 +455,7 @@
   return {
     ANCHOR, MAX_PER_DAY, JUNIOR_YEARS, JUNIOR_CHOICES, SENIOR_CHOICES, MAX_CHOICES, ORD, NUMBER_WORDS,
     yearsOfService, svChoicesRequired, RANK_GROUP_NAMES, mod, dayNum, isoOf, addDays, battOn, isDay1, shiftIdx, nextShift, prevShift,
-    fmt, fmtShort, periodLabel, splitName, tidyName, openSlots, blockedMsg, checkDay, checkSvBlock, checkSubmission, rankGroup, bySeniority, byPto, assign,
+    fmt, fmtShort, periodLabel, splitName, tidyName, PARTS, PART_NAMES, partOf, halves, codeLabel, blockOf, openSlots, blockedMsg, dayCells, checkDay, checkSvBlock, checkSubmission, rankGroup, bySeniority, byPto, assign,
     parseRoster, buildCalendar, rosterTemplate, sampleRoster, randomSubmission, rng,
   };
 });

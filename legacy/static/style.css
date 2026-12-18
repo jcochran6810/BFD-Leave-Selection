@@ -164,6 +164,13 @@ nav a.active { background: rgba(255,255,255,.14); color: #fff; box-shadow: inset
 .pill-err { background: var(--err-bg); color: var(--err); }
 .pill-code { background: var(--brand-blue); color: #fff; }
 .vh { display: flex; gap: 10px; margin-top: 12px; align-items: center; flex-wrap: wrap; }
+.vh-row { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.vh-label { font-weight: 600; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg-btn { font: inherit; background: #fff; border: 0; border-right: 1px solid var(--line); padding: 7px 12px; cursor: pointer; }
+.seg-btn:last-child { border-right: 0; }
+.seg-btn.on { background: var(--brand-blue); color: #fff; font-weight: 600; }
+.seg-btn:disabled { color: #9aa0a6; background: #f2f2f2; cursor: not-allowed; text-decoration: line-through; }
 
 /* Admin */
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0 8px; }

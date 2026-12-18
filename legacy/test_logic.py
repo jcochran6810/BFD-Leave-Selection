@@ -306,6 +306,55 @@ class Blocked(unittest.TestCase):
         self.assertEqual(row[1:6], ("Smith, F. V", None, None, "BLOCKED – Training", "BLOCKED – Training"))
 
 
+class HalfShifts(unittest.TestCase):
+    def setUp(self):
+        d = D(2027, 2, 1)
+        while not (L.battalion_on(d) == "C" and L.next_shift(d) == d + dt.timedelta(days=1)):
+            d += dt.timedelta(days=1)
+        self.d, self.iso = d, d.isoformat()
+        self.m = {f"{i:04d}": mk(f"{i:04d}", "C", "Firefighter", f"20{10 + i:02d}-01-01", last=f"N{i}") for i in range(1, 12)}
+
+    def pto(self, parts):
+        return {b: [{"date": self.iso, "code": "V", "part": p}] for b, p in zip(sorted(self.m), parts) if p}
+
+    def test_halves_have_their_own_slots(self):
+        # 5 AM and 5 PM halves all fit; the 11th member (full shift) does not.
+        res = L.assign(self.m, {}, self.pto(["AM"] * 5 + ["PM"] * 5 + ["full"]), P27)
+        self.assertEqual(len(res.awards), 10)
+        self.assertEqual(res.pto_denied[0]["reason"], "Day full (5 on leave)")
+
+    def test_full_shift_uses_both_halves(self):
+        res = L.assign(self.m, {}, self.pto(["full"] * 4 + ["AM", "AM", "PM", "PM"]), P27)
+        self.assertEqual([a["part"] for a in res.awards], ["full"] * 4 + ["AM", "PM"])
+        self.assertEqual([x["reason"] for x in res.pto_denied], ["AM half full (5 on leave)", "PM half full (5 on leave)"])
+
+    def test_half_blocks(self):
+        blocked = {self.iso: {"am": 5, "pm": 2, "note": "Drill"}}
+        self.assertEqual(L.open_slots(self.d, blocked, part="AM"), 0)
+        self.assertEqual(L.open_slots(self.d, blocked, part="PM"), 3)
+        self.assertEqual(L.open_slots(self.d, blocked), 0)
+        m = self.m["0001"]
+        e = L.check_submission(m, [], [{"date": self.iso, "code": "V", "part": "full"}], P27, True, blocked)
+        self.assertIn("AM half", e[0])
+        self.assertEqual(L.check_submission(m, [], [{"date": self.iso, "code": "H", "part": "PM"}], P27, True, blocked), [])
+        self.assertIn("full shift, AM half or PM half", L.check_submission(m, [], [{"date": self.iso, "code": "V", "part": "XX"}], P27, True, blocked)[0])
+        res = L.assign(self.m, {}, self.pto(["AM", "PM", "PM", "PM", "PM"]), P27, blocked=blocked)
+        self.assertEqual(res.pto_denied[0]["reason"], "AM half blocked by admin (Drill)")
+        self.assertEqual(res.pto_denied[1]["reason"], "PM half full (3 on leave; 2 slot(s) blocked)")
+        self.assertEqual(L.block_of(self.iso, {self.iso: {"slots": 3}}), {"AM": 3, "PM": 3, "note": ""})
+
+    def test_calendar_pairs_halves(self):
+        blocked = {self.iso: {"am": 2, "pm": 1, "note": "Drill"}}
+        res = L.assign(self.m, {}, self.pto(["full", "AM", "PM", "PM"]), P27, blocked=blocked)
+        wb = load_workbook(BytesIO(L.calendar_workbook(self.m, res, P27, set(self.m), {}, blocked)))
+        row = next(r for r in wb["Leave Calendar"].iter_rows(min_row=2, values_only=True) if r[0].date() == self.d)
+        self.assertEqual(row[1:6], ("N1, F. V", "N2, F. V-AM / N3, F. V-PM", "BLOCKED AM / N4, F. V-PM", None, "BLOCKED – Drill"))
+        cells = next(r for r in wb["Leave Calendar"].iter_rows(min_row=2) if r[0].value.date() == self.d)
+        self.assertEqual([c.fill.fgColor.rgb[-6:] for c in cells[3:6:2]], ["D9D9D9", "7F7F7F"])  # mixed cell light, all-blocked dark
+        codes = [r[6] for r in wb["Awards by Member"].iter_rows(min_row=2, values_only=True)]
+        self.assertEqual(codes, ["V", "V-AM", "V-PM", "V-PM"])
+
+
 class Period(unittest.TestCase):
     FY = (D(2026, 10, 1), D(2027, 9, 30))
 

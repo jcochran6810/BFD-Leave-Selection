@@ -29,10 +29,10 @@ CREATE TABLE IF NOT EXISTS submissions (
   badge TEXT PRIMARY KEY, sv TEXT NOT NULL, pto TEXT NOT NULL, submitted_at TEXT,
   sv_declined INTEGER NOT NULL DEFAULT 0, sv_fewer INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS awards (
-  badge TEXT, date TEXT, code TEXT, source TEXT, choice INTEGER);
+  badge TEXT, date TEXT, code TEXT, source TEXT, choice INTEGER, part TEXT);
 CREATE TABLE IF NOT EXISTS sv_review (badge TEXT, reason TEXT, choices TEXT);
-CREATE TABLE IF NOT EXISTS blocked (date TEXT PRIMARY KEY, slots INTEGER NOT NULL, note TEXT);
-CREATE TABLE IF NOT EXISTS pto_denied (badge TEXT, date TEXT, code TEXT, reason TEXT);
+CREATE TABLE IF NOT EXISTS blocked (date TEXT PRIMARY KEY, slots INTEGER NOT NULL, note TEXT, am INTEGER, pm INTEGER);
+CREATE TABLE IF NOT EXISTS pto_denied (badge TEXT, date TEXT, code TEXT, reason TEXT, part TEXT);
 """
 
 
@@ -58,6 +58,11 @@ def init_db():
         conn.execute("ALTER TABLE submissions ADD COLUMN sv_declined INTEGER NOT NULL DEFAULT 0")
     if "sv_fewer" not in cols:  # database created before members could decline remaining SV options
         conn.execute("ALTER TABLE submissions ADD COLUMN sv_fewer INTEGER NOT NULL DEFAULT 0")
+    # Databases created before half shifts: per-half blocks, and the part of each award/denial.
+    for table, col in (("blocked", "am INTEGER"), ("blocked", "pm INTEGER"),
+                       ("awards", "part TEXT"), ("pto_denied", "part TEXT")):
+        if col.split()[0] not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
     # Selection period defaults to the calendar year after the rotation anchor
     # (or to the year an older database stored, if any).
     old_year = conn.execute("SELECT value FROM settings WHERE key='year'").fetchone()
@@ -86,8 +91,10 @@ def period() -> tuple:
 
 
 def blocked() -> dict:
-    """ISO date -> {"slots": n, "note": "..."} for every blocked day."""
-    return {r["date"]: {"slots": r["slots"], "note": r["note"] or ""}
+    """ISO date -> {"am": n, "pm": n, "note": "..."} for every blocked day
+    (rows saved before half shifts have only slots, which counts for both halves)."""
+    return {r["date"]: {"am": r["slots"] if r["am"] is None else r["am"],
+                        "pm": r["slots"] if r["pm"] is None else r["pm"], "note": r["note"] or ""}
             for r in db().execute("SELECT * FROM blocked ORDER BY date")}
 
 
@@ -173,7 +180,7 @@ def api_submit():
     if errors:
         return jsonify(ok=False, errors=errors), 400
     sv = [sorted(block) for block in sv]
-    pto = sorted(({"date": p["date"][:10], "code": p["code"]} for p in pto),
+    pto = sorted(({"date": p["date"][:10], "code": p["code"], "part": logic.part_of(p)} for p in pto),
                  key=lambda p: p["date"])
     now = dt.datetime.now().isoformat(timespec="seconds")
     db().execute("INSERT OR REPLACE INTO submissions (badge, sv, pto, submitted_at, sv_declined, sv_fewer) "
@@ -191,9 +198,9 @@ def api_results(badge):
     if not m:
         abort(404)
     q = db().execute
-    awards = [dict(r) for r in q("SELECT date, code, source, choice FROM awards "
+    awards = [dict(r) for r in q("SELECT date, code, source, choice, part FROM awards "
                                  "WHERE badge=? ORDER BY date", (badge,))]
-    denied = [dict(r) for r in q("SELECT date, code, reason FROM pto_denied "
+    denied = [dict(r) for r in q("SELECT date, code, reason, part FROM pto_denied "
                                  "WHERE badge=? ORDER BY date", (badge,))]
     review = q("SELECT reason FROM sv_review WHERE badge=?", (badge,)).fetchone()
     sub = q("SELECT sv_declined FROM submissions WHERE badge=?", (badge,)).fetchone()
@@ -241,7 +248,7 @@ def admin():
         "denied": db().execute("SELECT COUNT(*) FROM pto_denied").fetchone()[0],
     }
     p = period()
-    blocks = [{"date": d, "slots": b["slots"], "note": b["note"],
+    blocks = [{"date": d, "am": b["am"], "pm": b["pm"], "note": b["note"],
                "battalion": logic.battalion_on(dt.date.fromisoformat(d)),
                "outside": not (p[0].isoformat() <= d <= p[1].isoformat())}
               for d, b in blocked().items()]
@@ -357,6 +364,9 @@ def admin_blocked():
         start = logic.parse_mdy(form.get("start", ""))
         end = logic.parse_mdy(form["end"]) if form.get("end", "").strip() else start
         slots = int(form.get("slots", ""))
+        part = form.get("part", "full")
+        if part not in logic.PARTS:
+            raise ValueError
     except (ValueError, KeyError):
         flash("Enter the date(s) as mm/dd/yy and the number of slots to block.", "blk-error")
         return redirect(url_for("admin") + "#blocked")
@@ -371,10 +381,18 @@ def admin_blocked():
     else:
         note = (form.get("note") or "").strip()[:80]
         days = list(logic.period_days((start, end)))
-        db().executemany("INSERT OR REPLACE INTO blocked VALUES (?, ?, ?)",
-                         [(d.isoformat(), slots, note) for d in days])
+        old = blocked()
+        rows = []
+        for d in days:
+            # A full-shift block sets both halves; an AM or PM block sets that half and keeps the other.
+            b = logic.block_of(d, old)
+            am = slots if part in ("full", "AM") else b["AM"]
+            pm = slots if part in ("full", "PM") else b["PM"]
+            rows.append((d.isoformat(), max(am, pm), note, am, pm))
+        db().executemany("INSERT OR REPLACE INTO blocked (date, slots, note, am, pm) VALUES (?, ?, ?, ?, ?)", rows)
         db().commit()
         what = "all" if slots == logic.MAX_PER_DAY else f"{slots} of {logic.MAX_PER_DAY}"
+        what += "" if part == "full" else f" {part}-half"
         when = logic.fmt(start) if start == end else f"{logic.fmt(start)} through {logic.fmt(end)} ({len(days)} days)"
         flash(f"Blocked {what} leave slots on {when}." + rerun_hint(), "blk-ok")
     return redirect(url_for("admin") + "#blocked")
@@ -406,11 +424,13 @@ def admin_run():
     conn = db()
     for t in ("awards", "sv_review", "pto_denied"):
         conn.execute(f"DELETE FROM {t}")
-    conn.executemany("INSERT INTO awards VALUES (:badge, :date, :code, :source, :choice)",
+    conn.executemany("INSERT INTO awards (badge, date, code, source, choice, part) "
+                     "VALUES (:badge, :date, :code, :source, :choice, :part)",
                      res.awards)
     conn.executemany("INSERT INTO sv_review VALUES (?, ?, ?)",
                      [(x["badge"], x["reason"], json.dumps(x["choices"])) for x in res.sv_review])
-    conn.executemany("INSERT INTO pto_denied VALUES (:badge, :date, :code, :reason)",
+    conn.executemany("INSERT INTO pto_denied (badge, date, code, reason, part) "
+                     "VALUES (:badge, :date, :code, :reason, :part)",
                      res.pto_denied)
     set_setting("locked", 1)
     set_setting("last_run", dt.datetime.now().strftime("%m/%d/%Y %I:%M %p"))

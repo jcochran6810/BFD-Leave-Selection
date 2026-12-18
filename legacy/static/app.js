@@ -141,15 +141,39 @@
     return p.start === `${y}-01-01` && p.end === `${y}-12-31` ? `in ${y}` : `between ${fmtShort(p.start)} and ${fmtShort(p.end)}`;
   };
 
-  // ---- Blocked slots (S.blocked = {iso: {slots, note}}) ----
+  // ---- Half shifts and blocked slots (S.blocked = {iso: {am, pm, note}}; an older {slots} means both halves) ----
+  // Each half of a shift has SLOTS leave slots; a full-shift leave uses one AM and one PM slot.
   const SLOTS = 5;
-  const openSlotsOn = (S, iso) => Math.max(0, SLOTS - ((S.blocked[iso] && S.blocked[iso].slots) || 0));
+  const PARTS = ["full", "AM", "PM"], PART_NAME = { full: "Full shift", AM: "AM half", PM: "PM half" };
+  const partOf = (p) => (p && (p.part === "AM" || p.part === "PM") ? p.part : "full");
+  /* "V", or "V · AM" for a half shift. */
+  const codeText = (p) => (partOf(p) === "full" ? p.code : `${p.code} · ${partOf(p)}`);
+  const blockOn = (S, iso) => {
+    const b = S.blocked[iso];
+    if (!b) return { AM: 0, PM: 0 };
+    const s = Number(b.slots) || 0, n = (v) => (v == null || v === "" ? s : Number(v));
+    return { AM: n(b.am), PM: n(b.pm) };
+  };
+  /* Open slots for a full shift (the tighter half) or for one half. */
+  const openSlotsOn = (S, iso, part = "full") => {
+    const b = blockOn(S, iso);
+    return Math.max(0, SLOTS - (part === "full" ? Math.max(b.AM, b.PM) : b[part]));
+  };
+  const anyHalfOpen = (S, iso) => openSlotsOn(S, iso, "AM") > 0 || openSlotsOn(S, iso, "PM") > 0;
   const blockNote = (S, iso) => (S.blocked[iso] && S.blocked[iso].note) || "";
-  const blockedError = (S, iso) => (openSlotsOn(S, iso) === 0
-    ? `${fmt(iso)} is blocked: no leave is available that day${blockNote(S, iso) ? ` (${blockNote(S, iso)})` : ""}.` : null);
+  const blockedError = (S, iso, part = "full") => {
+    if (openSlotsOn(S, iso, part) > 0) return null;
+    const note = blockNote(S, iso) ? ` (${blockNote(S, iso)})` : "";
+    const shut = ["AM", "PM"].filter((h) => openSlotsOn(S, iso, h) === 0);
+    if (shut.length === 2) return `${fmt(iso)} is blocked: no leave is available that day${note}.`;
+    if (part === "full") return `The ${shut[0]} half of ${fmt(iso)} is blocked${note}, so a full shift can't be taken; only the ${shut[0] === "AM" ? "PM" : "AM"} half is open.`;
+    return `The ${shut[0]} half of ${fmt(iso)} is blocked: no leave is available then${note}.`;
+  };
   const limitedNote = (S, iso) => {
-    const n = openSlotsOn(S, iso);
-    return n > 0 && n < SLOTS ? ` Only ${n} of ${SLOTS} leave slots are open that day${blockNote(S, iso) ? ` (${blockNote(S, iso)})` : ""}.` : "";
+    const a = openSlotsOn(S, iso, "AM"), p = openSlotsOn(S, iso, "PM"), note = blockNote(S, iso) ? ` (${blockNote(S, iso)})` : "";
+    if (a === SLOTS && p === SLOTS) return "";
+    if (a === p) return a > 0 ? ` Only ${a} of ${SLOTS} leave slots are open that day${note}.` : "";
+    return ` Open leave slots that day: ${a} of ${SLOTS} AM, ${p} of ${SLOTS} PM${note}.`;
   };
 
   // ---- Month calendar ----
@@ -163,12 +187,15 @@
     let anyOut = false, anyBlocked = false, anyLimited = false;
     for (let d = 1; d <= days; d++) {
       const iso = `${S.calMonth}-${String(d).padStart(2, "0")}`;
-      const b = battOn(iso), out = !inPeriod(S, iso), open = out ? SLOTS : openSlotsOn(S, iso);
-      anyOut = anyOut || out; anyBlocked = anyBlocked || open === 0; anyLimited = anyLimited || (open > 0 && open < SLOTS);
+      const b = battOn(iso), out = !inPeriod(S, iso);
+      const am = out ? SLOTS : openSlotsOn(S, iso, "AM"), pm = out ? SLOTS : openSlotsOn(S, iso, "PM");
+      const shut = am === 0 && pm === 0, lim = !shut && (am < SLOTS || pm < SLOTS);
+      anyOut = anyOut || out; anyBlocked = anyBlocked || shut; anyLimited = anyLimited || lim;
       const cls = ["cal-day", out ? "out" : b === S.m.battalion ? "mine" : "",
-        open === 0 ? "blocked" : open < SLOTS ? "limited" : "",
+        shut ? "blocked" : lim ? "limited" : "",
         selected.includes(iso) ? "sel" : others.includes(iso) ? "other" : ""].join(" ");
-      const why = open === 0 ? " · blocked: no leave" : open < SLOTS ? ` · ${open} of ${SLOTS} leave slots open` : "";
+      const why = shut ? " · blocked: no leave" : !lim ? "" : am === pm ? ` · ${am} of ${SLOTS} leave slots open`
+        : ` · ${am} of ${SLOTS} AM, ${pm} of ${SLOTS} PM leave slots open`;
       const title = out ? `${fmt(iso)} · outside the selection period`
         : `${fmt(iso)} · ${b}-Battalion${why}${blockNote(S, iso) ? ` (${esc(blockNote(S, iso))})` : ""}`;
       cells += `<button type="button" class="${cls}" data-day="${iso}" title="${title}">${d}<small>${b}</small></button>`;
@@ -386,19 +413,26 @@
       ${progress(S, PTO_STEP(S))}
       <div class="step-head"><span class="step-tag">Step ${PTO_STEP(S) + 1} of ${totalSteps(S)}</span><h2>Single PTO days</h2></div>
       <p>Add any single ${S.m.battalion}-Battalion shifts you want off ${periodText(S.period)}. Enter a date; once it is accepted, choose
-        <b>V</b> or <b>H</b>. Single PTO is awarded after all seniority vacation, in rank order. This step is optional.</p>
+        the full shift or its AM or PM half, then <b>V</b> or <b>H</b>. Single PTO is awarded after all seniority vacation, in rank order. This step is optional.</p>
       <div class="row">
         ${dateBox("date", pending)}
         <button type="button" id="check" class="btn btn-primary">Check date</button>
       </div>
       ${msgHtml(S)}
-      ${pending ? `<div class="vh" id="vh"><b>${fmt(pending)} works for ${S.m.battalion}-Battalion. Choose leave type:</b>
-          <button type="button" class="btn btn-primary" data-code="V">V</button>
-          <button type="button" class="btn btn-primary" data-code="H">H</button>
+      ${pending ? `<div class="vh" id="vh"><b>${fmt(pending)} works for ${S.m.battalion}-Battalion.</b>
+          <span class="vh-row"><span class="vh-label">Part of shift:</span><span class="seg" role="group" aria-label="Part of shift">${PARTS.map((p) => {
+            const e = blockedError(S, pending, p);
+            return `<button type="button" class="seg-btn${S.pendingPart === p ? " on" : ""}" data-part="${p}" aria-pressed="${S.pendingPart === p}"${e ? ` disabled title="${esc(e)}"` : ""}>${PART_NAME[p]}</button>`;
+          }).join("")}</span></span>
+          <span class="vh-row"><span class="vh-label">Leave type:</span>
+          ${S.pendingPart ? "" : `<span class="muted">Choose the AM or PM half first.</span>`}
+          <button type="button" class="btn btn-primary" data-code="V" ${S.pendingPart ? "" : "disabled"}>V</button>
+          <button type="button" class="btn btn-primary" data-code="H" ${S.pendingPart ? "" : "disabled"}>H</button>
+          </span>
           <button type="button" class="btn-link" id="cancel">Cancel</button></div>` : ""}
       <h3>Your PTO days (${S.pto.length})</h3>
       <div class="chips">${S.pto.length ? S.pto.map((p) =>
-        `<span class="chip">${fmt(p.date)} <span class="chip-code">${p.code}</span><button type="button" data-rm="${p.date}" aria-label="Remove ${fmt(p.date)}">×</button></span>`).join("")
+        `<span class="chip">${fmt(p.date)} <span class="chip-code">${codeText(p)}</span><button type="button" data-rm="${p.date}" aria-label="Remove ${fmt(p.date)}">×</button></span>`).join("")
         : `<span class="muted">None added.</span>`}</div>
       ${calendarHtml(S, S.pto.map((p) => p.date).concat(pending ? [pending] : []), svDays, "In an SV choice")}
       <div class="actions">
@@ -411,10 +445,12 @@
     S.pending = null;
     const err = checkDay(iso, S.m.battalion, S.period);
     if (err) return fail(S, err);
-    const be = blockedError(S, iso);
+    const be = anyHalfOpen(S, iso) ? null : blockedError(S, iso);
     if (be) return fail(S, be);
     if (S.pto.some((p) => p.date === iso)) return fail(S, `${fmt(iso)} is already on your PTO list.`);
     S.pending = iso;
+    // Whole shift by default; if it can't be taken, the member picks a half themselves.
+    S.pendingPart = blockedError(S, iso, "full") ? null : "full";
     S.calMonth = iso.slice(0, 7);
     if (limitedNote(S, iso)) S.msg = { kind: "ok", text: limitedNote(S, iso).trim() };
     if (S.sv.flat().includes(iso)) S.msg = { kind: "ok", text: `Note: ${fmt(iso)} is also in one of your SV choices. If that SV choice is awarded, this PTO day will not be needed and will be denied.` };
@@ -425,11 +461,13 @@
     $("#check", root).onclick = go;
     $("#date", root).addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
     $$("[data-code]", root).forEach((b) => b.onclick = () => {
-      S.pto.push({ date: S.pending, code: b.dataset.code });
+      const part = S.pendingPart || "full";
+      S.pto.push({ date: S.pending, code: b.dataset.code, part });
       S.pto.sort((a, c) => a.date.localeCompare(c.date));
-      S.msg = { kind: "ok", text: `Added ${fmt(S.pending)} as ${b.dataset.code}.` };
+      S.msg = { kind: "ok", text: `Added ${fmt(S.pending)} as ${b.dataset.code}${part === "full" ? " (full shift)" : ` (${PART_NAME[part]})`}.` };
       S.pending = null; render(S);
     });
+    $$("[data-part]", root).forEach((b) => b.onclick = () => { S.pendingPart = b.dataset.part; render(S); });
     const c = $("#cancel", root); if (c) c.onclick = () => { S.pending = null; render(S); };
     $$("[data-rm]", root).forEach((b) => b.onclick = () => { S.pto = S.pto.filter((p) => p.date !== b.dataset.rm); render(S); });
     bindCalendar(S, root, (iso) => checkPto(S, iso));
@@ -517,7 +555,7 @@
         (${ORD[S.sv.length]}${nCh(S) - S.sv.length > 1 ? `–${ORD[nCh(S) - 1]}` : ""} choice)</span>${edit(S.sv.length)}</li>` : ""}</ul>`;
     return `${sv}
       <h3>Single PTO days ${edit(PTO_STEP(S))}</h3>
-      ${S.pto.length ? `<ul class="list">${S.pto.map((p) => `<li><span>${fmt(p.date)}</span><span class="pill pill-code">${p.code}</span></li>`).join("")}</ul>` : `<p class="muted">None.</p>`}`;
+      ${S.pto.length ? `<ul class="list">${S.pto.map((p) => `<li><span>${fmt(p.date)}</span><span class="pill pill-code">${codeText(p)}</span></li>`).join("")}</ul>` : `<p class="muted">None.</p>`}`;
   }
 
   function reviewStep(S) {
@@ -639,10 +677,10 @@
     flow.innerHTML = profileCard(body.member) + `
       <section class="card"><h2>Seniority vacation</h2>${svHtml}</section>
       <section class="card"><h2>Single PTO days</h2>
-        ${pto.length ? `<ul class="list">${pto.map((a) => `<li><span>${fmt(a.date)}</span><span><span class="pill pill-ok">Awarded</span> <span class="pill pill-code">${a.code}</span></span></li>`).join("")}</ul>`
+        ${pto.length ? `<ul class="list">${pto.map((a) => `<li><span>${fmt(a.date)}</span><span><span class="pill pill-ok">Awarded</span> <span class="pill pill-code">${codeText(a)}</span></span></li>`).join("")}</ul>`
           : `<p class="muted">No single PTO days awarded.</p>`}
         ${body.denied.length ? `<h3>Not awarded</h3><ul class="list">${body.denied.map((d) =>
-          `<li><span>${fmt(d.date)} <span class="pill">${d.code}</span></span><span class="pill pill-err">${esc(d.reason)}</span></li>`).join("")}</ul>` : ""}
+          `<li><span>${fmt(d.date)} <span class="pill">${codeText(d)}</span></span><span class="pill pill-err">${esc(d.reason)}</span></li>`).join("")}</ul>` : ""}
       </section>`;
   }
 
