@@ -41,7 +41,7 @@ Baytown Fire Department's annual leave selection, as a Station Insight module at
 | `src/app/(site)/` | The v2 pages: Awards & changes (`admin/awards`) and My leave (`my-leave`), using the original `public/style.css` |
 | `src/app/api/notice/` | "Send deadline notification": asks Station Insight to send the emails, as the signed-in administrator |
 | `src/lib/round.ts`, `src/lib/ledger-calendar.ts` | The open-slot round and the Leave Calendar from the awards ledger, both calling the original `rules.js` unchanged |
-| `supabase/migrations/` | `0001_foundation.sql` (schema, rules, access), `0002_baytown.sql` (Baytown + admin ranks), `0003_rank_date_from_roster.sql` (hire and rank dates from the roster row; needs Station Insight 0404), `0004_awards_and_changes.sql` (final awards ledger, deadline and notice, open-slot rounds, shift-change release and reselection, open days, manual and over-the-cap awards) |
+| `supabase/migrations/` | `0001_foundation.sql` (schema, rules, access), `0002_baytown.sql` (Baytown + admin ranks), `0003_rank_date_from_roster.sql` (hire and rank dates from the roster row; needs Station Insight 0404), `0004_awards_and_changes.sql` (final awards ledger, deadline and notice, open-slot rounds, shift-change release and reselection, open days, manual and over-the-cap awards), `0005_half_shifts.sql` (AM/PM half-shift leave from the original's 358c3b2: 5 in each half, blocks per half) |
 | `supabase/tests/`, `scripts/db-test.sh` | Access tests and the rules parity test (local Postgres only) |
 | `supabase/local/`, `scripts/local-*.{sh,mjs}` | A made-up Baytown and a stand-in for Station Insight, to try it locally |
 | `docs/` | What changed from the original, owner setup checklist, Awards & changes in plain words |

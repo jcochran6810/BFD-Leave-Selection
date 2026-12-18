@@ -1,15 +1,18 @@
 "use client";
 // The awards ledger (decisions V1, V7): every award this period, where it came from and what
 // became of it. An administrator can add one award by hand (same checks as an open day: the
-// member's duty day, inside the period, not blocked, within the 5 slots) or remove one with a
-// reason. "Over the 5 allowed slots" is only for a member whose shift change was approved this
+// member's duty day, inside the period, not blocked, within the 5 slots of each half it uses) or
+// remove one with a reason. V and H can be the full shift or its AM or PM half; SV is always the
+// full shift (358c3b2). "Over the 5 allowed slots" is only for a member whose shift change was approved this
 // period (owner D), needs a reason, and does not use one of the 5 slots.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { leave } from "@/lib/leave-client";
 import { fmt, when } from "@/lib/dates";
 import { how, STATUS } from "@/lib/v2-labels";
 import { OVER_CAP_LABEL } from "@/lib/ledger-calendar";
-import type { AdminState, LedgerAward } from "@/lib/v2-types";
+import { blockHalves } from "@/lib/round";
+import { PARTS, PART_NAMES, codeLabel, openFor } from "@/lib/parts";
+import type { AdminState, LedgerAward, Part } from "@/lib/v2-types";
 import { Card, Message, useAction, useConfirm } from "../../ui";
 
 const PAGE = 100;
@@ -22,6 +25,8 @@ function AddAward({ state, canWrite, special }: { state: AdminState; canWrite: b
   const [badge, setBadge] = useState("");
   const [date, setDate] = useState("");
   const [code, setCode] = useState<"SV" | "V" | "H">("V");
+  const [chosenPart, setPart] = useState<Part>("full");
+  const part: Part = code === "SV" ? "full" : chosenPart;
   const [note, setNote] = useState("");
   const [over, setOver] = useState(false);
   const { busy, msg, setMsg, run } = useAction();
@@ -44,9 +49,14 @@ function AddAward({ state, canWrite, special }: { state: AdminState; canWrite: b
   const ff = badge ? state.memberIds[badge] : "";
   const canOver = !!ff && approved.has(ff);
   const overCap = over && canOver;
-  const used = date ? state.usedSlots[date] ?? 0 : 0;
-  const blocked = date ? Math.min(5, state.blocked[date]?.slots ?? 0) : 0;
-  const open = Math.max(0, 5 - used - blocked);
+  // each half of the day: on leave, blocked by an administrator, open (a database from before half shifts counts the day in both)
+  const usedDay = date ? state.usedSlots[date] ?? 0 : 0;
+  const used = date ? state.usedHalves?.[date] ?? { am: usedDay, pm: usedDay } : { am: 0, pm: 0 };
+  const blk = blockHalves(date ? state.blocked[date] : undefined);
+  const half = (n: number, b: number) => ({ n, b: Math.min(5, b), open: Math.max(0, 5 - n - Math.min(5, b)) });
+  const am = half(used.am, blk.AM), pm = half(used.pm, blk.PM);
+  const open = openFor({ am: am.open, pm: pm.open }, part);
+  const halfText = (name: string, h: { n: number; b: number; open: number }) => `${name} ${h.n} on leave${h.b ? `, ${h.b} blocked` : ""}`;
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
@@ -55,16 +65,16 @@ function AddAward({ state, canWrite, special }: { state: AdminState; canWrite: b
     if (overCap && !note.trim()) { setMsg({ kind: "error", text: "Say why this special instance over the 5 allowed slots is approved." }); return; }
     const m = state.members[badge];
     await run(async () => {
-      const r = await leave<{ date: string; code: string; overCap: boolean }>({ action: "addAward", firefighterId: ff, date, code, note: note.trim(), overCap });
+      const r = await leave<{ date: string; code: string; part?: Part; overCap: boolean }>({ action: "addAward", firefighterId: ff, date, code, part, note: note.trim(), overCap });
       setDate(""); setNote(""); setOver(false);
-      return `Added ${r.code} on ${fmt(r.date)} for ${m ? `${m.first} ${m.last}` : badge}${r.overCap ? ` (${OVER_CAP_LABEL.toLowerCase()})` : ""}.`;
+      return `Added ${codeLabel(r.code, r.part)} on ${fmt(r.date)} for ${m ? `${m.first} ${m.last}` : badge}${r.overCap ? ` (${OVER_CAP_LABEL.toLowerCase()})` : ""}.`;
     });
   }
 
   return (
     <form ref={form} onSubmit={(e) => void add(e)} aria-labelledby="add-award" className="member-block">
       <h3 id="add-award">Add an award</h3>
-      <p className="muted small">Must be the member&apos;s duty day, inside the period ({fmt(s.periodStart)} – {fmt(s.periodEnd)}), not blocked, with a slot open, and not a day the member already has.</p>
+      <p className="muted small">Must be the member&apos;s duty day, inside the period ({fmt(s.periodStart)} – {fmt(s.periodEnd)}), not blocked, with a slot open (a full shift needs one in the AM and the PM half), and not a day the member already has.</p>
       <div className="form-row">
         <div className="field"><label htmlFor="add-member">Member</label>
           <select id="add-member" ref={first} className="input" value={badge} onChange={(e) => setBadge(e.target.value)} required>
@@ -80,11 +90,18 @@ function AddAward({ state, canWrite, special }: { state: AdminState; canWrite: b
             <option value="V">V (vacation)</option><option value="H">H (holiday)</option><option value="SV">SV (seniority vacation)</option>
           </select>
         </div>
+        <div className="field"><label htmlFor="add-part">Part of the shift</label>
+          <select id="add-part" className="input" value={part} disabled={code === "SV"} aria-describedby={code === "SV" ? "add-part-sv" : undefined}
+                  onChange={(e) => setPart(PARTS.find((p) => p === e.target.value) ?? "full")}>
+            {PARTS.map((p) => <option key={p} value={p}>{PART_NAMES[p]}</option>)}
+          </select>
+          {code === "SV" ? <span id="add-part-sv" className="hint">SV is always the full shift.</span> : null}
+        </div>
         <label className="field grow"><span>Note {overCap ? <span className="hint">(required: why approved)</span> : <span className="hint">(optional)</span>}</span>
           <input className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} required={overCap} />
         </label>
       </div>
-      {date ? <p className="small" aria-live="polite">{fmt(date)}: {used} on leave{blocked ? `, ${blocked} slot(s) blocked` : ""} · <b>{open ? `${open} of 5 open` : "full"}</b></p> : null}
+      {date ? <p className="small" aria-live="polite">{fmt(date)}: {halfText("AM", am)} · {halfText("PM", pm)} · <b>{PART_NAMES[part]}: {open ? `${open} of 5 open` : "full"}</b></p> : null}
       <label className="check">
         <input type="checkbox" checked={overCap} disabled={!canOver} onChange={(e) => setOver(e.target.checked)} aria-describedby="over-hint" />
         <span>{OVER_CAP_LABEL} (special instance)</span>
@@ -128,7 +145,7 @@ export function AwardsCard({ state, canWrite, special }: { state: AdminState; ca
     if (typeof reason !== "string") return;
     await run(async () => {
       await leave({ action: "removeAward", awardId: a.id, reason });
-      return `Removed ${a.name}'s ${a.code} on ${fmt(a.date)}.`;
+      return `Removed ${a.name}'s ${codeLabel(a.code, a.part)} on ${fmt(a.date)}.`;
     });
   }
 
@@ -163,14 +180,14 @@ export function AwardsCard({ state, canWrite, special }: { state: AdminState; ca
             <tr key={a.id}>
               <td>{fmt(a.date)}</td>
               <td>{a.name} ({a.badge || "no badge"})</td>
-              <td><span className="pill pill-code">{a.code}</span></td>
+              <td><span className="pill pill-code">{codeLabel(a.code, a.part)}</span></td>
               <td>{how(a.origin, a.code, a.choice)}</td>
               <td>{a.battalion ? `${a.battalion}` : ""}</td>
               <td>{a.status === "awarded" ? <span className="pill pill-ok">Awarded</span> : <span className="pill">{STATUS[a.status]}</span>}
                 {a.overCap ? <> <span className="pill pill-over">{OVER_CAP_LABEL}</span></> : null}</td>
               <td className="wrap-cell">{[a.note, a.status !== "awarded" ? `${a.statusReason ?? ""} (${when(a.statusAt, tz)})` : ""].filter(Boolean).join(" · ")}</td>
               <td>{a.status === "awarded" && canWrite
-                ? <button type="button" className="btn-link" disabled={busy} onClick={() => void remove(a)} aria-label={`Remove ${a.name}'s ${a.code} on ${fmt(a.date)}`}>Remove</button>
+                ? <button type="button" className="btn-link" disabled={busy} onClick={() => void remove(a)} aria-label={`Remove ${a.name}'s ${codeLabel(a.code, a.part)} on ${fmt(a.date)}`}>Remove</button>
                 : null}</td>
             </tr>
           ))}</tbody>

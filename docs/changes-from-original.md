@@ -65,3 +65,22 @@ Everything after the annual draw is on two new pages that use the original site'
 - **My leave** (`/my-leave`, everyone): my awarded days, a new selection after an approved shift
   change, and open days to request.
 See `docs/awards-and-changes.md` for the rules in plain words.
+
+## Half shifts (the original's commit 358c3b2, migration 0005)
+Patrick's update: PTO is the full shift or its AM or PM half; SV is always the full shift. Each
+half of a day has 5 slots; a full shift uses one in each. An administrator blocks the full shift
+or one half (`{am, pm, note}`; an older `{slots}` counts for both). It came in with
+`public/js/*` unchanged as he wrote it, apart from the one reviewed edit in `app.js` that his
+update touched (the Sort and assign note keeps his "in each half" sentence and our "Results are
+posted and final…" link). Ported here:
+- **Database (0005):** `blocked_days.am` / `pm`, `awards.part`; the submission check, Sort and
+  assign's saved results, posting, the 5-a-day guards, open days, awards by hand, open-slot
+  rounds and reselection all count each half, in the original's words (`check_submission` is
+  parity-tested against `rules.js` with half-shift cases). A call without a part means the full
+  shift, so the site from before keeps working while 0005 goes in.
+- **Our bridge** (`store-stationinsight.js`): sends each PTO day's part and the part of a block.
+- **Our pages:** Add an award has a Part of the shift (SV: full only); open days and a new
+  selection after a shift change let the member pick full, AM or PM; every list shows V-AM,
+  H-PM…; the open-slot round and the Leave Calendar from the ledger count each half
+  (`src/lib/round.ts`, `src/lib/ledger-calendar.ts`, `src/lib/parts.ts`).
+

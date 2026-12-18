@@ -43,6 +43,12 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       changes are made there (the current pages keep working, with the same calls). It also
       refuses if Station Insight has no `public.is_deliverable_email` (its 0302), which it uses to
       count "no email" the way Station Insight sends.
+- [ ] Apply `0005_half_shifts.sql` (as `leave_selection_half_shifts`) AFTER 0004, and BEFORE the
+      site release with half shifts goes live (merge its pull request after applying): AM/PM
+      half-shift leave (Patrick's update 358c3b2). Adds `blocked_days.am`/`pm` (existing blocks
+      count for both halves) and `awards.part` (existing awards are the full shift); changes no
+      saved selection or award. The site from before keeps working on it (no part = full shift).
+      It refuses, changing nothing, if 0004 is not applied.
 - [ ] Right after 0004 is applied: run **Sort and assign** again before the first **Post results
       to members**. Results saved before 0004 do not say who was in the draw, so posting them is
       refused ("Run Sort and assign again before posting results"). Production has such a row

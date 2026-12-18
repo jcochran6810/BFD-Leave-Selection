@@ -6,6 +6,13 @@ every rule below, whatever the page shows.
 Where: **Administration → Awards & changes** (`/admin/awards`). Members use **My leave**
 (`/my-leave`, also linked from My results).
 
+## Half shifts (AM and PM)
+Leave can be the full shift or its AM or PM half (V-AM, H-PM…); seniority vacation is always the
+full shift. Each half of a day has 5 slots: a full shift takes one in the AM half and one in the
+PM half, a half takes one in its half. A day can be blocked for the full shift or for one half;
+blocking one half leaves the other as it was. Everything below (posting, the open-slot round,
+open days, adding an award by hand, the Leave Calendar) counts each half this way.
+
 ## 1. The deadline (before the draw)
 - Set the **deadline** (the last day to select) and a **reminder lead time** (days before; 7 by
   default) on Awards & changes. The page shows the suggested date to send the reminder.

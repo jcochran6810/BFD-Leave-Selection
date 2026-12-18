@@ -71,3 +71,16 @@ fi
 [ "$("${PSQL[@]}" -At -d ls_stub -c "select to_regclass('leave_selection.awards') is null and not exists (select 1 from pg_attribute where attrelid = 'leave_selection.settings'::regclass and attname = 'deadline')")" = t ] \
   || { echo "✗ a refused 0004 must leave the schema as it was" >&2; exit 1; }
 echo "  Σ 0004: refuses without a department time zone, changes and records nothing"
+
+# 0005 refuses (and changes and records nothing) before 0004
+"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
+for m in supabase/migrations/000[123]_*.sql; do "${PSQL[@]}" --single-transaction -d ls_stub -f "$m" >/dev/null; done
+if "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0005_half_shifts.sql >/dev/null 2>&1; then
+  echo "✗ 0005 must refuse to run before 0004" >&2; exit 1
+fi
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select count(*) from leave_selection.schema_migrations where version = '0005_half_shifts'")" = 0 ] \
+  && [ "$("${PSQL[@]}" -At -d ls_stub -c "select count(*) from pg_attribute where attrelid = 'leave_selection.blocked_days'::regclass and attname in ('am', 'pm')")" = 0 ] \
+  || { echo "✗ a refused 0005 must change and record nothing" >&2; exit 1; }
+echo "  Σ 0005: refuses before 0004, changes and records nothing"

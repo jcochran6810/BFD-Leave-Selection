@@ -876,14 +876,9 @@
           <div class="row"><span>${st.locked ? "Members cannot change selections." : "Members can submit and change selections."}</span>
             <button class="btn" id="lock">${st.locked ? "Reopen selections" : "Close selections"}</button></div></section>
         <section class="card"><h2>3 · Sort and assign</h2>
-<<<<<<< this project
-          <p class="muted">Seniority vacation is awarded by hire date (1st choice, then 2nd, and so on). Single PTO is then awarded to captains by rank date, engineers by rank date, then firefighters and paramedics by hire date. At most ${R.MAX_PER_DAY} members may be on leave each day. Running this closes selections; it can be run again and replaces earlier results.</p>
+          <p class="muted">Seniority vacation is awarded by hire date (1st choice, then 2nd, and so on). Single PTO is then awarded to captains by rank date, engineers by rank date, then firefighters and paramedics by hire date. At most ${R.MAX_PER_DAY} members may be on leave in each half (AM and PM) of a shift; a full-shift leave counts in both. Running this closes selections; it can be run again and replaces earlier results.</p>
           <button class="btn btn-red btn-lg" id="run" ${members.length && !st.finalized ? "" : "disabled"}>Sort and assign</button>
           ${st.finalized ? `<p class="ok">Results are posted and final, so Sort and assign does not run again. Use <a href="/admin/awards">Awards &amp; changes</a> to fill open slots.</p>` : ""}
-=======
-          <p class="muted">Seniority vacation is awarded by hire date (1st choice, then 2nd, and so on). Single PTO is then awarded to captains by rank date, engineers by rank date, then firefighters and paramedics by hire date. At most ${R.MAX_PER_DAY} members may be on leave in each half (AM and PM) of a shift; a full-shift leave counts in both. Running this closes selections; it can be run again and replaces earlier results.</p>
-          <button class="btn btn-red btn-lg" id="run" ${members.length ? "" : "disabled"}>Sort and assign</button>
->>>>>>> original now
           ${st.lastRun && res ? `<p class="ran">Last run ${new Date(st.lastRun).toLocaleString()}: <b>${res.awards.length}</b> leave days awarded · <b>${res.svReview.length}</b> SV for chief review · <b>${res.ptoDenied.length}</b> PTO denied</p>` : ""}</section>
         <section class="card"><h2>4 · Results</h2>
           ${res ? `<p><button class="btn btn-primary" id="calendar">Download leave calendar (Excel)</button></p>

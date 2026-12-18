@@ -9,6 +9,7 @@ import { leave } from "@/lib/leave-client";
 import { loadRules } from "@/lib/browser-scripts";
 import { planRound, type RoundPlan } from "@/lib/round";
 import { fmt, when } from "@/lib/dates";
+import { codeLabel } from "@/lib/parts";
 import type { AdminState, PendingLate, PendingReselection } from "@/lib/v2-types";
 import { Card, Message, plural, useAction, useConfirm } from "../../ui";
 
@@ -114,7 +115,7 @@ export function RoundCard({ state, canWrite }: { state: AdminState; canWrite: bo
                 <td>{when(r.savedAt, tz)}</td><td>{KIND[r.kind]}</td><td>{r.requests}</td><td>{r.awards}</td>
                 <td className="wrap-cell">
                   {r.svReview.map((x, i) => <div key={`r${i}`}>{x.name ?? x.badge}: {x.reason}</div>)}
-                  {r.ptoDenied.map((x, i) => <div key={`d${i}`}>{x.name ?? x.badge}: {fmt(x.date)} {x.code} — {x.reason}</div>)}
+                  {r.ptoDenied.map((x, i) => <div key={`d${i}`}>{x.name ?? x.badge}: {fmt(x.date)} {codeLabel(x.code, x.part)} — {x.reason}</div>)}
                   {!r.svReview.length && !r.ptoDenied.length ? "None" : null}
                 </td>
               </tr>

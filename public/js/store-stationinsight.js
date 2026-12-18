@@ -93,7 +93,7 @@
     lookup: (badge) => call("lookup", { badge: String(badge) }),
     loadMember: async (badge) => tidyOne(await call("loadMember", { badge: String(badge) })),
     submit: (badge, sv, pto, svDeclined = false, svFewer = false) =>
-      call("submit", { badge: String(badge), sv, pto: (pto || []).map((p) => ({ date: p.date, code: p.code })), svDeclined: !!svDeclined, svFewer: !!svFewer }),
+      call("submit", { badge: String(badge), sv, pto: (pto || []).map((p) => ({ date: p.date, code: p.code, part: p.part })), svDeclined: !!svDeclined, svFewer: !!svFewer }),
     results: async (badge) => tidyOne(await call("results", { badge: String(badge) })),
 
     isAdmin: () => !!me.is_admin,
@@ -105,7 +105,7 @@
     async setRoster() { throw new Error("The roster comes from Station Insight. Change members there; Leave Selection sees the change at once."); },
     setSetting: (key, value) => call("setSetting", { key, value: !!value }),
     setPeriod: (start, end) => call("setPeriod", { start, end }),
-    blockDays: (dates, slots, note) => call("blockDays", { dates, slots: Number(slots), note: String(note || "") }),
+    blockDays: (dates, slots, note, part = "full") => call("blockDays", { dates, slots: Number(slots), note: String(note || ""), part }),
     unblockDay: (date) => call("unblockDay", { date }),
     saveResults: (results) => call("saveResults", { results }),
     clearSelections: () => call("clearSelections"),

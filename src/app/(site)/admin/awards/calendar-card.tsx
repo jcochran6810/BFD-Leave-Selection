@@ -74,14 +74,14 @@ export function CalendarCard({ state }: { state: AdminState }) {
             <h1 className="print-only">Baytown Fire Department · Leave Calendar · {label}</h1>
             {table ? (
               <>
-                <p className="muted">{fmtShort(period.start)} – {fmtShort(period.end)}. The same as the Leave Calendar sheet in the Excel download. Gray cells are blocked slots; shaded rows are B-Battalion days.</p>
+                <p className="muted">{fmtShort(period.start)} – {fmtShort(period.end)}. The same as the Leave Calendar sheet in the Excel download. Gray cells are blocked slots (light gray: one half blocked); AM and PM halves share a cell (“Smith, J. V-AM / Doe, K. H-PM”); shaded rows are B-Battalion days.</p>
                 <div className="table-wrap"><table className="table cal-table">
                   <thead><tr>{table.head.map((h, i) => <th key={i} scope="col">{h}</th>)}</tr></thead>
                   <tbody>{table.rows.map((r, n) => (
                     <tr key={n} className={r.bDay ? "b-day" : undefined}>
                       {r.cells.map((c, i) => (
                         i === 0 ? <th key={i} scope="row">{c}</th>
-                          : <td key={i} className={r.blocked[i] ? "blocked-cell" : i === 7 && c ? "over" : undefined}>{c}</td>
+                          : <td key={i} className={r.blocked[i] ? "blocked-cell" : r.partBlocked[i] ? "blocked-half" : i === 7 && c ? "over" : undefined}>{c}</td>
                       ))}
                     </tr>
                   ))}</tbody>
