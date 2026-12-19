@@ -42,8 +42,9 @@ project.
    this sheet by its ID (saved when you click **Connect**) and touches no other.
    ("Anyone" lets the database send the copy without a Google sign-in. The key protects it.)
 4. **Connect.** Go back to the sheet and reload the page. A **Leave Selection** menu appears after a
-   few seconds. Click **Leave Selection › Connect to Leave Selection…**. If it asks for the web app
-   URL, copy it from **Deploy › Manage deployments** (it ends in `/exec`). It shows one line:
+   few seconds. Click **Leave Selection › Connect to Leave Selection…**. It asks for the web app
+   URL: in the Apps Script tab, **Deploy › Manage deployments**, then **Copy** under the Web app
+   URL (it ends in `/exec`), and paste it. It shows one line:
    `select leave_selection_private.sheet_mirror_connect('https://script.google.com/…/exec', '…');`
    Click **Copy**.
 5. **Run that line** in the Supabase SQL editor (Station Insight project). It answers
@@ -75,6 +76,7 @@ select * from leave_selection_private.sheet_mirror_status();
 | `not signed with this sheet's key` | The sheet has a different key: **Leave Selection › Connect…** and run its line again. |
 | `not connected yet` | Step 4 was not finished: **Leave Selection › Connect…** and run its line. |
 | A Google sign-in page, or HTTP 401/403 | The deployment's **Who has access** must be **Anyone** (step 3). |
+| `HTTP 404` (Page not found) | The address in the line is not the deployment's. **Leave Selection › Connect…**, answer **No** to the saved address, paste the URL from **Deploy › Manage deployments**, and run the new line. |
 | `Script function not found: doPost` | `Code.gs` was not saved, or the deployment is of an older version: save it, then deploy a new version. |
 | `The sheet's key is missing from Supabase Vault` | Run the connect line again. |
 | `The script does not know its sheet yet` | **Leave Selection › Connect…** (it saves the sheet's ID), then run its line again. |

@@ -15,6 +15,7 @@ var LS_VERSION = "LEAVE_SELECTION_VERSION";    // the newest copy shown
 var LS_RECEIVED = "LEAVE_SELECTION_RECEIVED";  // when it came
 var LS_SUMMARY = "LEAVE_SELECTION_SUMMARY";    // what it held, for Status
 var LS_SHEET = "LEAVE_SELECTION_SHEET";        // this sheet's ID: a web app has no "active" sheet
+var LS_WEB_APP = "LEAVE_SELECTION_WEB_APP";    // the web app address pasted at Connect
 var LS_TABS = { awarded: "Awarded Leave", calendar: "Leave Calendar", notAwarded: "Not Awarded", selections: "Selections", log: "Change Log" };
 var LS_ORIGIN = {
   draw: "Annual selection",
@@ -37,14 +38,17 @@ function onOpen() {
     .addToUi();
 }
 
-/* Shows the one line to run in Supabase. Makes the key the first time. */
+/* Shows the one line to run in Supabase. Makes the key the first time.
+   The web app address is asked for, not looked up: ScriptApp.getService().getUrl() can give an
+   address that is not the deployment's (Google answers it with "Page not found"). */
 function lsConnect() {
   var ui = SpreadsheetApp.getUi();
   var props = PropertiesService.getScriptProperties();
-  var url = lsWebAppUrl_();
+  var url = props.getProperty(LS_WEB_APP);
+  if (url && ui.alert("Connect to Leave Selection", "Web app URL:\n" + url + "\n\nUse this address?", ui.ButtonSet.YES_NO) !== ui.Button.YES) url = null;
   if (!url) {
     var r = ui.prompt("Connect to Leave Selection",
-      "Paste this script's web app URL. (In the Apps Script tab: Deploy › Manage deployments › Web app › URL. It ends in /exec.)",
+      "Paste this script's web app URL. (In the Apps Script tab: Deploy › Manage deployments › Web app › URL › Copy. It ends in /exec.)",
       ui.ButtonSet.OK_CANCEL);
     if (r.getSelectedButton() !== ui.Button.OK) return;
     url = String(r.getResponseText() || "").trim();
@@ -52,6 +56,7 @@ function lsConnect() {
       ui.alert("That is not a web app URL ending in /exec. Deploy the script as a web app first (SETUP.md, step 3), then try again.");
       return;
     }
+    props.setProperty(LS_WEB_APP, url);
   }
   var key = props.getProperty(LS_KEY);
   if (!key) { key = lsMakeKey_(); props.setProperty(LS_KEY, key); }
@@ -90,15 +95,6 @@ function lsStatus() {
     "Leave on the sheet: " + (s.awards || 0) + " · Selections: " + (s.selections || 0) + "\n\n" +
     "Copies come within a minute of each save, and once a day in any case.",
     ui.ButtonSet.OK);
-}
-
-function lsWebAppUrl_() {
-  try {
-    var u = ScriptApp.getService().getUrl();
-    return u && LS_URL.test(u) ? u : null;
-  } catch (e) {
-    return null;
-  }
 }
 
 /* 64 lower-case hex characters (two random UUIDs, 244 random bits). */

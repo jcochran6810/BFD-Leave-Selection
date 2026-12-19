@@ -162,17 +162,33 @@ describe("the sheet's script (Code.gs)", () => {
     const app = g.ctx.SpreadsheetApp as { getActiveSpreadsheet: () => unknown };
     const URL_ = "https://script.google.com/macros/s/AKfycbTestDeploymentId0123456789/exec";
     let dialog = "";
+    let typed = "not a web app address";
+    let asked = 0;
     app.getActiveSpreadsheet = () => g.ss;   // the menu runs in the open sheet
-    Object.assign(app, { getUi: () => ({ showModalDialog: (h: { html: string }) => (dialog = h.html) }) });
+    const ui = {
+      Button: { OK: "OK", YES: "YES", NO: "NO" },
+      ButtonSet: { OK: "OK", OK_CANCEL: "OK_CANCEL", YES_NO: "YES_NO" },
+      prompt: () => { asked++; return { getSelectedButton: () => "OK", getResponseText: () => typed }; },
+      alert: (title: string, text?: string) => (text?.includes("Use this address?") ? "YES" : "OK"),
+      showModalDialog: (h: { html: string }) => (dialog = h.html),
+    };
+    Object.assign(app, { getUi: () => ui });
     Object.assign(g.ctx, {
-      ScriptApp: { getService: () => ({ getUrl: () => URL_ }) },
       HtmlService: { createHtmlOutput: (html: string) => { const o = { html, setWidth: () => o, setHeight: () => o }; return o; } },
     });
-    (g.ctx.lsConnect as () => void)();
+    const connect = g.ctx.lsConnect as () => void;
+    connect();   // asks for the address, and refuses one that is not a web app's
+    expect([asked, dialog, g.props.has("LEAVE_SELECTION_KEY")]).toEqual([1, "", false]);
+    typed = ` ${URL_} `;
+    connect();
     const key = g.props.get("LEAVE_SELECTION_KEY")!;
     expect(key).toMatch(/^[0-9a-f]{64}$/);
     expect(g.props.get("LEAVE_SELECTION_SHEET")).toBe(SHEET_ID);
+    expect(g.props.get("LEAVE_SELECTION_WEB_APP")).toBe(URL_);
     expect(dialog).toContain(`sheet_mirror_connect('${URL_}', '${key}');`);
+    dialog = "";
+    connect();   // the next time it offers the saved address
+    expect([asked, dialog.includes(`'${URL_}', '${key}'`)]).toEqual([2, true]);
     app.getActiveSpreadsheet = () => null;   // then the database's copy arrives through the web app
     expect(g.send(COPY, key)).toMatchObject({ ok: true, version: COPY.version });
     expect(g.sheets.map((s) => s.name)).toEqual(["Sheet1", ...TABS]);
