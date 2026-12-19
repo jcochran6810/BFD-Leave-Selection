@@ -109,3 +109,16 @@ fi
 [ "$("${PSQL[@]}" -At -d ls_stub -c "select to_regclass('leave_selection_private.sheet_mirrors') is null and not exists (select 1 from cron.job)")" = t ] \
   || { echo "✗ a refused 0006 must change and record nothing" >&2; exit 1; }
 echo "  Σ 0006: refuses without pg_net or before 0005, changes and records nothing"
+
+# 0007 refuses (and changes and records nothing) before 0006
+"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/supabase-platform-stub.sql >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
+for m in supabase/migrations/000[12345]_*.sql; do "${PSQL[@]}" --single-transaction -d ls_stub -f "$m" >/dev/null; done
+if "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0007_sync_original_hourly.sql >/dev/null 2>&1; then
+  echo "✗ 0007 must refuse to run before 0006" >&2; exit 1
+fi
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select to_regclass('leave_selection_private.sync_original') is null and not exists (select 1 from cron.job) and not exists (select 1 from leave_selection.schema_migrations where version = '0007_sync_original_hourly')")" = t ] \
+  || { echo "✗ a refused 0007 must change and record nothing" >&2; exit 1; }
+echo "  Σ 0007: refuses before 0006, changes and records nothing"

@@ -2,7 +2,10 @@
 #
 # Patrick Mahoney (texasfirehat) keeps working in texasfirehat/bfd-leave-selection, his own
 # repository. Every hour, and on demand (Actions › Sync from the original › Run workflow),
-# this looks for a new commit there. When there is one:
+# this looks for a new commit there. GitHub starts schedules late or skips them when busy, so
+# the database also starts this every hour at 17 past (supabase/migrations/0007); one run at a
+# time (concurrency below), and a run that finds nothing new ends in under a minute.
+# When there is one:
 #   1. `check` — read-only token, no secrets — runs scripts/sync-original.mjs and every check
 #      (original unchanged except the reviewed edits, lint, types, unit tests, the original's
 #      own rules tests, database tests including the rules parity, build). The original's
