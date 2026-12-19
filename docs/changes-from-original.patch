@@ -60,7 +60,7 @@
        <div><span>&nbsp;</span><a href="#/" data-restart>Not you? Start over</a></div>
      </div></section>`;
    }
-@@ -571,10 +578,11 @@
+@@ -609,10 +616,11 @@
    async function showResults(badge) {
      const r = await Store.results(badge), flow = $("#flow");
      if (!r || !r.published) { flow.innerHTML = alertBox("error", "Results are not available."); return; }
@@ -74,7 +74,7 @@
            <ul class="list">${sv.map((a) => `<li><span>${fmt(a.date)}</span><span class="pill pill-code">SV</span></li>`).join("")}</ul>`
        : alertBox("error", "None of your SV choices could be awarded. Your request has been referred to the Chief for review.");
      flow.innerHTML = profileCard(r.member) + `
-@@ -589,7 +597,8 @@
+@@ -627,7 +635,8 @@
    async function pageResults() {
      const info = await Store.info();
      main.innerHTML = `<section class="hero"><h1>Leave Awards · ${R.periodLabel(info.period)}</h1>
@@ -84,7 +84,7 @@
        ${info.published ? badgeCard() : ""}`;
      if (info.published) bindBadge(showResults);
    }
-@@ -613,7 +622,124 @@
+@@ -651,7 +660,124 @@
    let flash = null;
    const setFlash = (kind, text, where = "top") => { flash = { kind, text, where }; };
  
@@ -209,7 +209,7 @@
      const demo = Store.mode === "local", word = demo ? "passcode" : "password";
      main.innerHTML = `<section class="hero"><h1>Administrator sign in</h1>
        ${demo ? `<p>Demo passcode: <b>${esc(CFG.adminPasscode)}</b></p>` : ""}</section>
-@@ -635,6 +761,30 @@
+@@ -673,6 +799,30 @@
      };
    }
  
@@ -240,7 +240,7 @@
    async function pageAdmin() {
      if (!Store.isAdmin()) return adminLogin();
      let db;
-@@ -654,7 +804,7 @@
+@@ -696,7 +846,7 @@
      const demo = Store.mode === "local";
      main.innerHTML = `
        ${f && f.where === "top" ? alertBox(f.kind, esc(f.text)) : ""}
@@ -249,7 +249,7 @@
        <div class="stats">
          <div class="stat"><span class="stat-num">${members.length}</span><span class="stat-label">Members on roster</span></div>
          <div class="stat"><span class="stat-num">${submitted}</span><span class="stat-label">Submitted</span></div>
-@@ -670,10 +820,10 @@
+@@ -712,10 +862,10 @@
          </div>
          <p class="muted small">Try badge <b>3471</b> (John Johnson, B-Battalion captain) once the sample roster is loaded.</p></section>` : ""}
        <div class="grid2">
@@ -262,10 +262,10 @@
          <section class="card"><h2>2 · Selection period</h2>
            <p class="muted">The first and last days members may choose for leave. Every date entered is checked against this range.</p>
            <div class="row period-form"><label class="label-inline" for="period-start">Start</label>
-@@ -685,15 +835,20 @@
+@@ -727,15 +877,20 @@
              <button class="btn" id="lock">${st.locked ? "Reopen selections" : "Close selections"}</button></div></section>
          <section class="card"><h2>3 · Sort and assign</h2>
-           <p class="muted">Seniority vacation is awarded by hire date (1st choice, then 2nd, and so on). Single PTO is then awarded to captains by rank date, engineers by rank date, then firefighters and paramedics by hire date. At most ${R.MAX_PER_DAY} members may be on leave each day. Running this closes selections; it can be run again and replaces earlier results.</p>
+           <p class="muted">Seniority vacation is awarded by hire date (1st choice, then 2nd, and so on). Single PTO is then awarded to captains by rank date, engineers by rank date, then firefighters and paramedics by hire date. At most ${R.MAX_PER_DAY} members may be on leave in each half (AM and PM) of a shift; a full-shift leave counts in both. Running this closes selections; it can be run again and replaces earlier results.</p>
 -          <button class="btn btn-red btn-lg" id="run" ${members.length ? "" : "disabled"}>Sort and assign</button>
 +          <button class="btn btn-red btn-lg" id="run" ${members.length && !st.finalized ? "" : "disabled"}>Sort and assign</button>
 +          ${st.finalized ? `<p class="ok">Results are posted and final, so Sort and assign does not run again. Use <a href="/admin/awards">Awards &amp; changes</a> to fill open slots.</p>` : ""}
@@ -282,9 +282,9 @@
        </div>
 +      ${res ? `<section class="card" id="cal-area" hidden></section>` : ""}
        <section class="card" id="blocked"><h2>Blocked slots <span class="pill">${blocks.length} day${blocks.length === 1 ? "" : "s"}</span></h2>
-         <p class="muted">Take leave slots out of play on specific days, such as training or minimum-staffing days. Each day has ${R.MAX_PER_DAY} slots; blocking all ${R.MAX_PER_DAY} means no one can pick that day. Use “Through” to block a range of days at once. Blocking a day again replaces its earlier block.</p>
+         <p class="muted">Take leave slots out of play on specific days, such as training or minimum-staffing days. Each day has ${R.MAX_PER_DAY} slots in its AM half and ${R.MAX_PER_DAY} in its PM half; a full-shift leave uses one of each. Block the full shift, or only its AM or PM half; blocking all ${R.MAX_PER_DAY} means no one can pick that day (or half). Use “Through” to block a range of days at once. Blocking a day (or half) again replaces its earlier block.</p>
          <div class="row block-form">
-@@ -723,12 +878,14 @@
+@@ -767,12 +922,14 @@
          <p class="muted">Members with fewer than ${R.JUNIOR_YEARS} years of service on ${fmtShort(period.start)} rank ${R.JUNIOR_CHOICES} SV choices; everyone else ranks ${R.SENIOR_CHOICES}. Anyone may stop early and decline their remaining options.</p>
          ${members.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>Name</th><th>Badge</th><th>Batt.</th><th>Rank</th><th>PTO group</th><th>Hire date</th><th>Rank date</th><th>Submitted</th><th>SV</th><th>PTO days</th></tr></thead><tbody>
            ${members.map((m, i) => { const s = db.submissions[m.badge]; return `<tr><td>${i + 1}</td><td>${esc(m.last)}, ${esc(m.first)}</td><td>${m.badge}</td><td>${m.battalion}</td><td>${esc(m.rank)}</td>
@@ -300,7 +300,7 @@
  
      const again = () => { pageAdmin(); window.scrollTo(0, 0); };
      $("#signout").onclick = async () => { await Store.adminLogout(); location.hash = "#/"; };
-@@ -749,7 +906,7 @@
+@@ -793,7 +950,7 @@
        };
        $("#reset").onclick = async () => { if (confirm("Erase the roster, all selections and results in this demo?")) { await Store.resetAll(); setFlash("ok", "Demo reset."); again(); } };
      }
@@ -309,7 +309,7 @@
        const file = $("#roster-file").files[0];
        if (!file) { setFlash("error", "Choose an Excel file to upload."); return again(); }
        try {
-@@ -767,7 +924,7 @@
+@@ -811,7 +968,7 @@
        } catch (e) { setFlash("error", `Roster not loaded: ${e.message || "the file could not be read as an Excel workbook (.xlsx)."}`); }
        again();
      };
@@ -318,7 +318,7 @@
      $("#save-period").onclick = async () => {
        const start = parseMDY($("#period-start").value), end = parseMDY($("#period-end").value);
        if (!start || !end) { setFlash("error", "Enter both a start date and an end date as mm/dd/yy."); return again(); }
-@@ -790,13 +947,73 @@
+@@ -834,13 +991,73 @@
        again();
      };
      if (res) {

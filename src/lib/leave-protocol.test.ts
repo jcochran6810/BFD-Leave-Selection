@@ -38,6 +38,8 @@ const samples: LeaveRequest[] = [
   { action: "setSetting", key: "locked", value: true },
   { action: "setPeriod", start: "2027-01-01", end: "2027-12-31" },
   { action: "blockDays", dates: ["2027-03-01"], slots: 5, note: "Training" },
+  { action: "blockDays", dates: ["2027-03-01"], slots: 2, note: "", part: "AM" },
+  { action: "submit", badge: "0412", sv: [], pto: [{ date: "2027-02-05", code: "V", part: "PM" }, { date: "2027-02-08", code: "H", part: null }], svDeclined: true, svFewer: false },
   { action: "unblockDay", date: "2027-03-01" },
   { action: "saveResults", results: { awards: [], svReview: [], ptoDenied: [] } },
   { action: "clearSelections" },
@@ -50,9 +52,11 @@ const pageSamples: LeaveRequest[] = [
   { action: "approveRelease", firefighterId: FF, effective: "2027-02-01", note: "" },
   { action: "dismissShiftChange", firefighterId: FF, note: "Temporary move" },
   { action: "addAward", firefighterId: FF, date: "2027-02-03", code: "V", note: "", overCap: false },
+  { action: "addAward", firefighterId: FF, date: "2027-02-03", code: "H", note: "", overCap: false, part: "AM" },
   { action: "removeAward", awardId: 42, reason: "Entered by mistake" },
   { action: "submitReselection", badge: "4401", sv: [], pto: [{ date: "2027-02-05", code: "H" }], svDeclined: true, svFewer: false },
   { action: "requestOpenDay", date: "2027-02-05", code: "V" },
+  { action: "requestOpenDay", date: "2027-02-05", code: "H", part: "PM" },
 ];
 
 describe("the site's requests", () => {
@@ -98,6 +102,19 @@ describe("the site's requests", () => {
     expect(request.safeParse({ action: "removeAward", awardId: -1, reason: "x" }).success).toBe(false);
     expect(request.safeParse({ action: "requestOpenDay", date: "2027-02-05", code: "SV" }).success).toBe(false);
     expect(request.safeParse({ action: "myLeave" }).success).toBe(false); // read by the My leave page on the server
+    // half shifts (0005): a part is full, AM or PM where the page chooses it ...
+    expect(request.safeParse({ action: "blockDays", dates: ["2027-03-01"], slots: 1, note: "", part: "am" }).success).toBe(false);
+    expect(request.safeParse({ action: "addAward", firefighterId: FF, date: "2027-02-03", code: "V", note: "", overCap: false, part: "half" }).success).toBe(false);
+    expect(request.safeParse({ action: "requestOpenDay", date: "2027-02-05", code: "V", part: "" }).success).toBe(false);
+    // ... while a member's PTO part is checked by the database, in the same words as rules.js
+    expect(request.safeParse({ action: "submit", badge: "1", sv: [], pto: [{ date: "2027-02-05", code: "V", part: "half" }] }).success).toBe(true);
+    expect(request.safeParse({ action: "submit", badge: "1", sv: [], pto: [{ date: "2027-02-05", code: "V", part: 1 }] }).success).toBe(false);
+  });
+
+  it("a part left out is the full shift", () => {
+    expect(toRpc(request.parse({ action: "blockDays", dates: ["2027-03-01"], slots: 5, note: "" }), DEPT).args.p_part).toBe("full");
+    expect(toRpc(request.parse({ action: "addAward", firefighterId: FF, date: "2027-02-03", code: "SV", note: "", overCap: false }), DEPT).args.p_part).toBe("full");
+    expect(toRpc(request.parse({ action: "requestOpenDay", date: "2027-02-05", code: "V", part: "AM" }), DEPT).args.p_part).toBe("AM");
   });
 
   it("notes and reasons are trimmed; blank space alone goes to the database as empty, which answers in plain words", () => {

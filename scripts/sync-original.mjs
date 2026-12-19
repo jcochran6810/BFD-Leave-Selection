@@ -94,12 +94,15 @@ try {
   const touched = (p) => changed.split("\n").some((l) => l.split("\t").slice(1).some((x) => x === p));
   const notes = [];
   if (touched("docs/js/rules.js")) notes.push("docs/js/rules.js changed: the database checks every submission with a port of rules.js (supabase/migrations). `pnpm test:db` compares them on thousands of cases; if it reports a difference, add a migration that changes the database check the same way.");
+  if (touched("docs/js/rules.js")) notes.push("docs/js/rules.js changed: integrations/google-sheet/Code.gs is rebuilt with it. Once merged, paste the new Code.gs into the Google Sheet and deploy a new version (integrations/google-sheet/SETUP.md, \"Later\").");
   if (touched("docs/js/store.js")) notes.push("docs/js/store.js changed: give public/js/store-stationinsight.js the same functions (`pnpm test` lists any the page calls that it lacks).");
   if (changed.split("\n").some((l) => /\tapps-script\//.test(l))) notes.push("apps-script/ changed: not used here (Station Insight replaces the Google Sheet); compare its checks with the database's.");
   if (conflicts.length) {
     console.log(`Merge by hand, then run \`node scripts/legacy-unchanged.mjs --write\`:\n- ${conflicts.join("\n- ")}`);
   } else {
     run("node", [join(ROOT, "scripts/legacy-unchanged.mjs"), "--write"], { stdio: "inherit" });
+    // the Google Sheet's script carries rules.js: keep it in step
+    run("node", [join(ROOT, "scripts/build-sheet-script.mjs")], { stdio: "inherit" });
   }
   if (notes.length) console.log(`\nCheck:\n- ${notes.join("\n- ")}`);
   console.log("\nNext: pnpm check, then pnpm test:db, then commit on a branch and open a pull request for the owner's review.");

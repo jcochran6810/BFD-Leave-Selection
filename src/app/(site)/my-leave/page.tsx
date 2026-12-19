@@ -7,6 +7,7 @@ import { pageGate } from "@/lib/page-gate";
 import { refusal } from "@/lib/leave";
 import { fmt, periodLabel } from "@/lib/dates";
 import { how } from "@/lib/v2-labels";
+import { codeLabel } from "@/lib/parts";
 import type { MyLeave } from "@/lib/v2-types";
 import { SiteHeader } from "../site-header";
 import { OpenDays } from "./open-days";
@@ -86,7 +87,7 @@ export default async function MyLeavePage() {
                     <caption className="muted small" style={{ textAlign: "left", captionSide: "top", paddingBottom: 6 }}>These days are final. Only a chief can change them.</caption>
                     <thead><tr><th scope="col">Date</th><th scope="col">Code</th><th scope="col">How it was awarded</th></tr></thead>
                     <tbody>{d.awards.map((a) => (
-                      <tr key={a.date}><td>{fmt(a.date)}</td><td><span className="pill pill-code">{a.code}</span></td><td>{how(a.origin, a.code, a.choice)}</td></tr>
+                      <tr key={a.date}><td>{fmt(a.date)}</td><td><span className="pill pill-code">{codeLabel(a.code, a.part)}</span></td><td>{how(a.origin, a.code, a.choice)}</td></tr>
                     ))}</tbody>
                   </table></div>
                 ) : <p className="muted">No leave is awarded to you for {label}.</p>}
@@ -100,7 +101,7 @@ export default async function MyLeavePage() {
                   <>
                     <h3>Single PTO not awarded</h3>
                     <ul className="list">{d.outcomes.denied.map((x, i) => (
-                      <li key={`${x.date}-${i}`}><span>{fmt(x.date)} <span className="pill">{x.code}</span></span><span className="pill pill-err">{x.reason}</span></li>
+                      <li key={`${x.date}-${i}`}><span>{fmt(x.date)} <span className="pill">{codeLabel(x.code, x.part)}</span></span><span className="pill pill-err">{x.reason}</span></li>
                     ))}</ul>
                   </>
                 ) : null}
@@ -108,7 +109,7 @@ export default async function MyLeavePage() {
                   <>
                     <h3>No longer yours</h3>
                     <ul className="list">{d.history.map((x, i) => (
-                      <li key={`${x.date}-${i}`}><span>{fmt(x.date)} <span className="pill">{x.code}</span></span>
+                      <li key={`${x.date}-${i}`}><span>{fmt(x.date)} <span className="pill">{codeLabel(x.code, x.part)}</span></span>
                         <span className="pill">{x.status === "released" ? "Released after your shift change" : "Removed by an administrator"}</span></li>
                     ))}</ul>
                   </>

@@ -15,15 +15,15 @@ const day = firstOf("B");
 
 function state(): AdminState {
   const members = Object.fromEntries(["1", "2", "3", "4", "5", "6"].map((n) => [`300${n}`, m(`300${n}`, `First${n}`, `Last${n}`, "B")]));
-  const awards = ["3001", "3002", "3003", "3004", "3005"].map((badge) => ({ badge, date: day, code: "V", source: "PTO" as const, choice: null }));
+  const awards = ["3001", "3002", "3003", "3004", "3005"].map((badge) => ({ badge, date: day, code: "V", source: "PTO" as const, choice: null, part: "full" as const }));
   return {
     settings: { periodStart: P.start, periodEnd: P.end } as AdminState["settings"],
     members, memberIds: {}, submissions: { "3001": { sv: [], pto: [], svDeclined: true, svFewer: false, submittedAt: "2026-12-20T00:00:00.000Z" } },
-    lateSubmissions: {}, blocked: {}, usedSlots: { [day]: 5 },
+    lateSubmissions: {}, blocked: {}, usedSlots: { [day]: 5 }, usedHalves: { [day]: { am: 5, pm: 5 } },
     results: { awards: [...awards, { badge: "9999", date: R.addDays(day, 1), code: "H", source: "PTO", choice: null }], svReview: [], ptoDenied: [] },
-    awards: [{ id: 77, firefighterId: "x", badge: "3006", name: "First6 Last6", date: day, code: "V", origin: "manual", choice: null, battalion: "B",
+    awards: [{ id: 77, firefighterId: "x", badge: "3006", name: "First6 Last6", date: day, code: "V", part: "full", origin: "manual", choice: null, battalion: "B",
                overCap: true, status: "awarded", note: "Wedding", createdAt: "", statusAt: "", statusReason: null, roundId: null, shiftChangeId: 4 }],
-    overCap: [{ id: 77, badge: "3006", name: "First6 Last6", date: day, code: "V", note: "Wedding" }],
+    overCap: [{ id: 77, badge: "3006", name: "First6 Last6", date: day, code: "V", part: "full", note: "Wedding" }],
     shiftChanges: [], shiftChangeHistory: [], released: [], pendingReselections: [], pendingLate: [], rounds: [], notices: [], notSubmitted: [],
     rosterIssues: [], admins: [],
   };
@@ -71,6 +71,24 @@ describe("the Leave Calendar from the ledger", () => {
     const row = ws.getRow(2 + (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${P.start}T00:00:00Z`)) / 864e5);
     expect(row.getCell(2).value).toBe("Smith, J. V");
     expect(row.getCell(8).value).toBe("Wills, G. V – Wedding");
+  });
+
+  it("half shifts: halves pair in one cell, a half block is light gray, an over-the-cap half says which half", () => {
+    const s = state();
+    const next = R.addDays(day, 1);
+    s.results = { awards: [
+      { badge: "3001", date: next, code: "V", source: "PTO", choice: null, part: "AM" },
+      { badge: "3002", date: next, code: "H", source: "PTO", choice: null, part: "AM" },
+    ], svReview: [], ptoDenied: [] };
+    s.blocked = { [next]: { am: 0, pm: 1, note: "" }, [R.addDays(day, 2)]: { am: 5, pm: 5, note: "Inspection" } };
+    s.overCap = [{ ...s.overCap[0]!, part: "AM" }];
+    const t = calendarTable(ledgerCalendar(R, ExcelJS, s));
+    const at = (iso: string) => t.rows[(Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${P.start}T00:00:00Z`)) / 864e5]!;
+    expect(at(next).cells.slice(1, 6)).toEqual(["Last1, F. V-AM / BLOCKED PM", "Last2, F. H-AM", "", "", ""]);
+    expect(at(next).partBlocked.slice(1, 6)).toEqual([true, false, false, false, false]);
+    expect(at(next).blocked.slice(1, 6)).toEqual([false, false, false, false, false]);
+    expect(at(R.addDays(day, 2)).blocked.slice(1, 6)).toEqual([true, true, true, true, true]);
+    expect(at(day).cells[7]).toBe("Last6, F. V-AM – Wedding");
   });
 
   it("without special instances the column is there and empty", () => {

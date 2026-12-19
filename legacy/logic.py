@@ -135,20 +135,66 @@ def check_sv_block(days: list[dt.date], battalion: str, period: Period) -> str |
 
 
 # --------------------------------------------------------------------------
-# Blocked slots: admins can take 1-5 of a day's leave slots out of play.
-# blocked maps ISO date -> {"slots": n, "note": "..."}.
+# Half shifts and blocked slots.
+# Leave is a full shift or its AM or PM half. Each half has MAX_PER_DAY slots:
+# a full-shift leave uses one AM and one PM slot, a half-shift leave one slot
+# in its half. Admins take 1-5 slots out of play for the whole shift or one
+# half: blocked maps ISO date -> {"am": n, "pm": n, "note": "..."} (an older
+# {"slots": n} means both halves).
 # --------------------------------------------------------------------------
-def open_slots(day: dt.date, blocked: dict | None, cap: int = MAX_PER_DAY) -> int:
-    b = (blocked or {}).get(day.isoformat())
-    return max(0, cap - (b["slots"] if b else 0))
+PARTS = ("full", "AM", "PM")
 
 
-def blocked_msg(day: dt.date, blocked: dict | None) -> str | None:
-    """Error text when no leave at all can be taken on `day`."""
-    if open_slots(day, blocked) > 0:
+def part_of(p) -> str:
+    """"AM", "PM" or "full" from a leave entry (dict) or a part value; missing means full."""
+    v = p.get("part") if isinstance(p, dict) else p
+    v = str(v or "").strip().upper()
+    return v if v in ("AM", "PM") else "full"
+
+
+def halves(part: str) -> tuple[str, ...]:
+    return ("AM", "PM") if part_of(part) == "full" else (part_of(part),)
+
+
+def code_label(code: str, part) -> str:
+    """V, H or SV for a full shift; V-AM, H-PM ... for a half."""
+    part = part_of(part)
+    return code if part == "full" else f"{code}-{part}"
+
+
+def block_of(day, blocked: dict | None) -> dict:
+    key = day.isoformat() if isinstance(day, dt.date) else day
+    b = (blocked or {}).get(key)
+    if not b:
+        return {"AM": 0, "PM": 0, "note": ""}
+    s = b.get("slots") or 0
+    am, pm = b.get("am"), b.get("pm")
+    return {"AM": int(s if am is None else am), "PM": int(s if pm is None else pm),
+            "note": b.get("note") or ""}
+
+
+def open_slots(day: dt.date, blocked: dict | None, cap: int = MAX_PER_DAY,
+               part: str = "full") -> int:
+    """Slots left after admin blocks; for a full shift, the tighter half."""
+    b = block_of(day, blocked)
+    return max(0, cap - max(b[h] for h in halves(part)))
+
+
+def blocked_msg(day: dt.date, blocked: dict | None, part: str = "full") -> str | None:
+    """Error text when no leave of this part can be taken on `day`."""
+    if open_slots(day, blocked, part=part) > 0:
         return None
-    note = (blocked or {}).get(day.isoformat(), {}).get("note")
-    return f"{fmt(day)} is blocked: no leave is available that day" + (f" ({note})." if note else ".")
+    b = block_of(day, blocked)
+    note = f" ({b['note']})" if b["note"] else ""
+    shut = [h for h in ("AM", "PM") if b[h] >= MAX_PER_DAY]
+    if len(shut) == 2:
+        return f"{fmt(day)} is blocked: no leave is available that day{note}."
+    h = shut[0]
+    other = "PM" if h == "AM" else "AM"
+    if part_of(part) == "full":
+        return (f"The {h} half of {fmt(day)} is blocked{note}, so a full shift can't be taken; "
+                f"only the {other} half is open.")
+    return f"The {h} half of {fmt(day)} is blocked: no leave is available then{note}."
 
 
 def years_of_service(hire: dt.date | str, on: dt.date) -> int:
@@ -207,10 +253,12 @@ def check_submission(member: dict, sv: list[list[str]], pto: list[dict], period:
             continue
         if p.get("code") not in ("V", "H"):
             errors.append(f"PTO on {fmt(d)} must be coded V or H.")
+        if p.get("part") not in (None, "", "full", "AM", "PM"):
+            errors.append(f"PTO on {fmt(d)} must be a full shift, AM half or PM half.")
         if d in seen:
             errors.append(f"PTO on {fmt(d)} was entered twice.")
         seen.add(d)
-        err = check_day(d, batt, period) or blocked_msg(d, blocked)
+        err = check_day(d, batt, period) or blocked_msg(d, blocked, part_of(p))
         if err:
             errors.append(f"PTO: {err}")
     return errors
@@ -396,19 +444,24 @@ def assign(members: dict[str, dict], sv: dict[str, list[list[str]]],
            pto: dict[str, list[dict]], period: Period, cap: int = MAX_PER_DAY,
            blocked: dict | None = None) -> Result:
     """members: badge -> member; sv: badge -> [choice1, choice2, ...] (ISO dates, up to 5);
-    pto: badge -> [{date, code}]; blocked: ISO date -> {slots, note}."""
+    pto: badge -> [{date, code, part}] (part "full", "AM" or "PM"; missing means full);
+    blocked: ISO date -> {am, pm, note}. Each half of a day holds `cap` leaves."""
     res = Result()
-    taken: dict[dt.date, list[str]] = {}
+    taken: dict[tuple[dt.date, str], int] = {}   # (day, "AM"/"PM") -> leaves using that half
     has_leave: dict[str, set] = {}
 
-    def is_full(day):
-        return len(taken.get(day, [])) >= open_slots(day, blocked, cap)
+    def full_halves(day, part="full"):
+        return [h for h in halves(part) if taken.get((day, h), 0) >= open_slots(day, blocked, cap, h)]
 
-    def grant(badge, day, code, source, choice=None):
-        taken.setdefault(day, []).append(badge)
+    def is_full(day, part="full"):
+        return bool(full_halves(day, part))
+
+    def grant(badge, day, code, source, choice=None, part="full"):
+        for h in halves(part):
+            taken[(day, h)] = taken.get((day, h), 0) + 1
         has_leave.setdefault(badge, set()).add(day)
         res.awards.append({"badge": badge, "date": day.isoformat(), "code": code,
-                           "source": source, "choice": choice})
+                           "source": source, "choice": choice, "part": part})
 
     # 1. Seniority vacation by hire date.
     for m in sorted((members[b] for b in sv if b in members), key=seniority_key):
@@ -440,23 +493,27 @@ def assign(members: dict[str, dict], sv: dict[str, list[list[str]]],
         b = m["badge"]
         for p in sorted(pto[b], key=lambda p: p["date"]):
             d = parse_iso(p["date"])
+            part = part_of(p)
+            where = lambda hs: "Day" if len(hs) == 2 else f"{hs[0]} half"
             err = check_day(d, m["battalion"], period)
             if err:
                 reason = err
             elif d in has_leave.get(b, set()):
                 reason = "Already awarded SV that day"
-            elif open_slots(d, blocked, cap) == 0:
-                note = (blocked or {}).get(d.isoformat(), {}).get("note")
-                reason = "Day blocked by admin" + (f" ({note})" if note else "")
-            elif is_full(d):
-                n = open_slots(d, blocked, cap)
-                reason = (f"Day full ({n} on leave)" if n == cap
-                          else f"Day full ({n} on leave; {cap - n} slot(s) blocked)")
+            elif open_slots(d, blocked, cap, part) == 0:
+                shut = [h for h in halves(part) if open_slots(d, blocked, cap, h) == 0]
+                note = block_of(d, blocked)["note"]
+                reason = f"{where(shut)} blocked by admin" + (f" ({note})" if note else "")
+            elif is_full(d, part):
+                hs = full_halves(d, part)
+                n = open_slots(d, blocked, cap, hs[0])
+                reason = (f"{where(hs)} full ({n} on leave)" if n == cap
+                          else f"{where(hs)} full ({n} on leave; {cap - n} slot(s) blocked)")
             else:
-                grant(b, d, p["code"], "PTO")
+                grant(b, d, p["code"], "PTO", part=part)
                 continue
             res.pto_denied.append({"badge": b, "date": d.isoformat(),
-                                   "code": p["code"], "reason": reason})
+                                   "code": p["code"], "part": part, "reason": reason})
     return res
 
 
@@ -504,6 +561,25 @@ def short_name(m: dict) -> str:
     return f"{last_without_suffix(m['last'])}, {initial}".strip().rstrip(",")
 
 
+def day_cells(awards: list[dict], blk: dict, members: dict[str, dict]) -> list:
+    """The five Leave cells of one calendar day. Full-shift leaves first, then AM and
+    PM halves paired in one cell ("Smith, J. V-AM / Doe, K. H-PM"), with a half's
+    blocked slots as "BLOCKED AM"/"BLOCKED PM" and slots blocked for the whole shift
+    as "BLOCKED" (+ note) from the right. Never more than five cells."""
+    label = lambda a: f"{short_name(members[a['badge']])} {code_label(a['code'], part_of(a))}"
+    am, pm = min(blk["AM"], MAX_PER_DAY), min(blk["PM"], MAX_PER_DAY)
+    common = min(am, pm)
+    q = {h: [label(a) for a in awards if part_of(a) == h] for h in ("AM", "PM")}
+    q["AM"] += ["BLOCKED AM"] * (am - common)
+    q["PM"] += ["BLOCKED PM"] * (pm - common)
+    cells = [label(a) for a in awards if part_of(a) == "full"]
+    for i in range(max(len(q["AM"]), len(q["PM"]))):
+        cells.append(" / ".join(x[i] for x in (q["AM"], q["PM"]) if i < len(x)))
+    room = MAX_PER_DAY - common
+    cells = cells[:room] + [None] * (room - len(cells))
+    return cells + ["BLOCKED" + (f" – {blk['note']}" if blk["note"] else "")] * common
+
+
 def calendar_workbook(members: dict[str, dict], res: Result, period: Period,
                       submitted: set[str], declined: dict[str, str] | None = None,
                       blocked: dict | None = None) -> bytes:
@@ -527,24 +603,21 @@ def calendar_workbook(members: dict[str, dict], res: Result, period: Period,
     for day in period_days(period):
         batt = battalion_on(day)
         ws.cell(row=r, column=1, value=day).number_format = "ddd mm/dd/yyyy"
-        for j, a in enumerate(by_day.get(day.isoformat(), [])[:MAX_PER_DAY]):
-            ws.cell(row=r, column=2 + j, value=f"{short_name(members[a['badge']])} {a['code']}")
+        cells = day_cells(by_day.get(day.isoformat(), []), block_of(day, blocked), members)
+        for j, v in enumerate(cells):
+            ws.cell(row=r, column=2 + j, value=v)
         ws.cell(row=r, column=7, value=f"{batt}-Battalion")
-        # Blocked slots fill the leave columns from the right: "BLOCKED" (+ note).
-        blk = (blocked or {}).get(day.isoformat())
-        nblk = min(blk["slots"], MAX_PER_DAY) if blk else 0
-        label = "BLOCKED" + (f" – {blk['note']}" if blk and blk.get("note") else "")
-        for k in range(nblk):
-            ws.cell(row=r, column=6 - k, value=label)
         for col in range(1, 8):
             cell = ws.cell(row=r, column=col)
             cell.font = Font(name="Calibri", size=11)
             cell.border = Border(bottom=THIN)
             cell.fill = PatternFill("solid", fgColor=batt_fill[batt])
-        for k in range(nblk):
-            cell = ws.cell(row=r, column=6 - k)
-            cell.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-            cell.fill = PatternFill("solid", fgColor="7F7F7F")
+            v = cell.value if isinstance(cell.value, str) else ""
+            if v and all(x.startswith("BLOCKED") for x in v.split(" / ")):
+                cell.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="7F7F7F")
+            elif "BLOCKED" in v:
+                cell.fill = PatternFill("solid", fgColor="D9D9D9")
         r += 1
     ws.column_dimensions["A"].width = 17
     for col in "BCDEF":
@@ -568,22 +641,22 @@ def calendar_workbook(members: dict[str, dict], res: Result, period: Period,
     for row in ws2.iter_rows(min_row=2, min_col=6, max_col=6):
         row[0].number_format = "mm/dd/yyyy"
 
-    denied_rows = [who(x["badge"]) + [parse_iso(x["date"]), x["code"], x["reason"]]
+    denied_rows = [who(x["badge"]) + [parse_iso(x["date"]), code_label(x["code"], part_of(x)), x["reason"]]
                    for x in res.pto_denied]
     ws3 = _sheet(wb, "PTO Denied", ["Last", "First", "Badge", "Battalion", "Rank",
                                      "Date", "Code", "Reason"],
-                 denied_rows, [16, 14, 8, 13, 14, 16, 7, 50])
+                 denied_rows, [16, 14, 8, 13, 14, 16, 8, 50])
     for row in ws3.iter_rows(min_row=2, min_col=6, max_col=6):
         row[0].number_format = "ddd mm/dd/yyyy"
 
     award_rows = sorted(
-        (who(a["badge"]) + [parse_iso(a["date"]), a["code"],
+        (who(a["badge"]) + [parse_iso(a["date"]), code_label(a["code"], part_of(a)),
                             f"SV choice {a['choice']}" if a["source"] == "SV" else "Single PTO"]
          for a in res.awards),
         key=lambda r: (r[0], r[1], r[5]))
     ws4 = _sheet(wb, "Awards by Member", ["Last", "First", "Badge", "Battalion", "Rank",
                                           "Date", "Code", "Basis"],
-                 award_rows, [16, 14, 8, 13, 14, 16, 7, 14])
+                 award_rows, [16, 14, 8, 13, 14, 16, 8, 14])
     for row in ws4.iter_rows(min_row=2, min_col=6, max_col=6):
         row[0].number_format = "ddd mm/dd/yyyy"
 

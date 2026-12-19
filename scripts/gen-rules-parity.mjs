@@ -49,12 +49,25 @@ function caseFor() {
     if (rnd() < 0.7) while (R.battOn(d) !== b) d = R.addDays(d, 1);
     const e = { date: d, code: rnd() < 0.93 ? pick(["V", "H"]) : pick(["X", "v", ""]) };
     if (rnd() < 0.02) delete e.code;
+    // half shifts (358c3b2): mostly full, AM or PM, sometimes left out, sometimes not a part at all
+    const r = rnd();
+    if (r < 0.75) e.part = pick(["full", "AM", "PM", "AM", "PM"]);
+    else if (r < 0.9) { /* no part: the full shift */ }
+    else e.part = pick([null, "", "am", " PM ", "X", "half", 5, true]);
     pto.push(e);
   }
   if (pto.length > 1 && rnd() < 0.05) pto.push({ ...pto[0] });
   const blocked = {};
   const used = [...sv.flat(), ...pto.map((x) => x.date)];
-  for (let k = int(0, 4); k > 0 && used.length; k--) blocked[pick(used)] = { slots: int(1, 5), note: pick(["", "Training", "Min staffing", "July 4th & parade"]) };
+  const note = () => pick(["", "Training", "Min staffing", "July 4th & parade"]);
+  const half = () => (rnd() < 0.85 ? int(0, 5) : pick([null, ""]));
+  for (let k = int(0, 4); k > 0 && used.length; k--) {
+    // the older {slots} and the half-shift {am, pm} (358c3b2), which wins when given
+    const r = rnd();
+    blocked[pick(used)] = r < 0.35 ? { slots: int(1, 5), note: note() }
+      : r < 0.85 ? { am: half(), pm: half(), note: note() }
+      : { slots: int(1, 5), am: half(), pm: half(), note: note() };
+  }
   return { battalion: b, hire, sv, pto, start: p.start, end: p.end, declined, blocked, fewer,
     expected: R.checkSubmission({ battalion: b, hire_date: hire }, sv, pto, p, declined, blocked, fewer),
     nChoices: need };

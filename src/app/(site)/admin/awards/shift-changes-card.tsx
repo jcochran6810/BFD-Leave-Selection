@@ -12,6 +12,7 @@
 import { useState } from "react";
 import { leave } from "@/lib/leave-client";
 import { fmt, fmtShort, when } from "@/lib/dates";
+import { codeLabel } from "@/lib/parts";
 import type { AdminState } from "@/lib/v2-types";
 import { forMember } from "@/lib/v2-labels";
 import { Card, Message, plural, useAction, useConfirm, type Msg } from "../../ui";
@@ -70,7 +71,7 @@ function ChangeRow({ c, today, canWrite, action, say }: { c: Change; today: stri
     <li className="member-block" aria-labelledby={`${id}-name`}>
       <h3 id={`${id}-name`}>{c.name} <span className="muted small">({c.badge || "no badge"})</span></h3>
       <p>Awards on <b>{c.fromBattalion}-Battalion</b>; the roster now says <b>{to(c)}</b>.</p>
-      <p className="small">Awarded days on the old battalion: {c.awards.map((a) => `${fmtShort(a.date)} ${a.code}`).join(", ")}</p>
+      <p className="small">Awarded days on the old battalion: {c.awards.map((a) => `${fmtShort(a.date)} ${codeLabel(a.code, a.part)}`).join(", ")}</p>
       <div className="form-row">
         <label className="field"><span>Effective date</span>
           <input className="input" type="date" value={effective} onChange={(e) => setEffective(e.target.value)} />

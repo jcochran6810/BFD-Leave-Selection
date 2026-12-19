@@ -43,18 +43,18 @@ export function ledgerCalendar(R: Rules, ExcelJS: ExcelJs, state: AdminState): W
   const declined = Object.fromEntries(Object.entries({ ...state.lateSubmissions, ...state.submissions })
     .filter(([, s]) => s.svDeclined).map(([b, s]) => [b, s.submittedAt]));
   const wb = R.buildCalendar(ExcelJS, members, res, period, submitted, declined, state.blocked);
-  addOverCap(wb, state, members, period);
+  addOverCap(R, wb, state, members, period);
   return wb;
 }
 
-function addOverCap(wb: Workbook, state: AdminState, members: Record<string, Member>, period: { start: string; end: string }) {
+function addOverCap(R: Rules, wb: Workbook, state: AdminState, members: Record<string, Member>, period: { start: string; end: string }) {
   const ws = wb.getWorksheet("Leave Calendar");
   const day0 = Date.parse(`${period.start}T00:00:00Z`);
   const byDay = new Map<string, string[]>();
   for (const a of state.overCap) {
     if (a.date < period.start || a.date > period.end) continue;
     const m = members[a.badge];
-    const text = `${m ? shortName(m) : a.name} ${a.code}${a.note ? ` – ${a.note}` : ""}`;
+    const text = `${m ? shortName(m) : a.name} ${R.codeLabel(a.code, a.part)}${a.note ? ` – ${a.note}` : ""}`;
     byDay.set(a.date, [...(byDay.get(a.date) ?? []), text]);
   }
   const head = ws.getRow(1).getCell(8);
@@ -85,7 +85,7 @@ function addOverCap(wb: Workbook, state: AdminState, members: Record<string, Mem
   for (const a of [...state.overCap].sort((p, q) => p.date.localeCompare(q.date))) {
     const m = members[a.badge] ?? placeholder(a.badge, a.name);
     list.addRow([m.last, m.first, a.badge, `${state.awards.find((x) => x.id === a.id)?.battalion ?? m.battalion}-Battalion`,
-      new Date(`${a.date}T00:00:00Z`), a.code, a.note ?? ""]);
+      new Date(`${a.date}T00:00:00Z`), R.codeLabel(a.code, a.part), a.note ?? ""]);
   }
   [16, 14, 8, 13, 16, 7, 50].forEach((w, i) => { list.getColumn(i + 1).width = w; });
   list.getColumn(5).numFmt = "ddd mm/dd/yyyy";
@@ -96,7 +96,7 @@ function addOverCap(wb: Workbook, state: AdminState, members: Record<string, Mem
 }
 
 /** The Leave Calendar sheet as rows of text, for viewing and printing on the page. */
-export function calendarTable(wb: Workbook): { head: string[]; rows: { cells: string[]; bDay: boolean; blocked: boolean[]; over: boolean }[] } {
+export function calendarTable(wb: Workbook): { head: string[]; rows: { cells: string[]; bDay: boolean; blocked: boolean[]; partBlocked: boolean[]; over: boolean }[] } {
   const ws = wb.getWorksheet("Leave Calendar");
   const all: unknown[][] = [];
   ws.eachRow((row: any) => all.push((row.values as unknown[]).slice(1)));
@@ -109,7 +109,13 @@ export function calendarTable(wb: Workbook): { head: string[]; rows: { cells: st
     head: head.map(text),
     rows: days.map((r) => {
       const cells = Array.from({ length: width }, (_, i) => text(r[i]));
-      return { cells, bDay: (cells[6] ?? "")[0] === "B", blocked: cells.map((c) => c.startsWith("BLOCKED")), over: !!cells[7] };
+      // as rules.js colors them: a cell whose every half is blocked is dark, a cell with one blocked half is light
+      const halves = cells.map((c) => (c ? c.split(" / ") : []));
+      return {
+        cells, bDay: (cells[6] ?? "")[0] === "B", over: !!cells[7],
+        blocked: halves.map((h) => h.length > 0 && h.every((x) => x.startsWith("BLOCKED"))),
+        partBlocked: halves.map((h) => h.some((x) => x.startsWith("BLOCKED")) && !h.every((x) => x.startsWith("BLOCKED"))),
+      };
     }),
   };
 }

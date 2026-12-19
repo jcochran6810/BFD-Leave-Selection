@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { AWARDS_FOLDS, Card, setFolded } from "../../ui";
 import { fmt, when } from "@/lib/dates";
+import { codeLabel, openFor } from "@/lib/parts";
 import type { AdminState } from "@/lib/v2-types";
 import { DeadlineCard } from "./deadline-card";
 import { RoundCard } from "./round-card";
@@ -58,6 +59,9 @@ export function AwardsAdmin({ state, canWrite }: { state: AdminState; canWrite: 
 
 function ReleasedCard({ state }: { state: AdminState }) {
   const tz = state.settings.timezone;
+  // open for the part that was released (a database from before half shifts gives the day only)
+  const openNow = (r: AdminState["released"][number]) =>
+    openFor({ am: r.openAM ?? r.openSlots, pm: r.openPM ?? r.openSlots }, r.part);
   return (
     <Card id="released" title={<>Released slots <span className="pill">{state.released.length}</span></>}>
       <p className="muted">Days given up when a shift-change release was approved. Each is available again: in the next open-slot round, as an open day members can request, or added here by hand.</p>
@@ -66,9 +70,9 @@ function ReleasedCard({ state }: { state: AdminState }) {
           <thead><tr><th scope="col">Date</th><th scope="col">Was</th><th scope="col">Code</th><th scope="col">Shift</th><th scope="col">Open now</th><th scope="col">Released</th></tr></thead>
           <tbody>{state.released.map((r) => (
             <tr key={r.id}>
-              <td>{fmt(r.date)}</td><td>{r.name} ({r.badge || "no badge"})</td><td><span className="pill pill-code">{r.code}</span></td>
+              <td>{fmt(r.date)}</td><td>{r.name} ({r.badge || "no badge"})</td><td><span className="pill pill-code">{codeLabel(r.code, r.part)}</span></td>
               <td>{r.battalion}-Battalion</td>
-              <td>{r.openSlots > 0 ? <span className="pill pill-ok">{r.openSlots} of 5 open</span> : <span className="pill">Taken again</span>}</td>
+              <td>{openNow(r) > 0 ? <span className="pill pill-ok">{openNow(r)} of 5 open</span> : <span className="pill">Taken again</span>}</td>
               <td className="wrap-cell">{when(r.releasedAt, tz)}{r.reason ? ` · ${r.reason}` : ""}</td>
             </tr>
           ))}</tbody>

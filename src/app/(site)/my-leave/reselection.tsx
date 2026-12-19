@@ -8,7 +8,8 @@ import { useEffect, useMemo, useState } from "react";
 import { leave } from "@/lib/leave-client";
 import { loadRules } from "@/lib/browser-scripts";
 import { fmt, when } from "@/lib/dates";
-import type { Blocked, Rules, Submission } from "@/lib/v2-types";
+import { PARTS, PART_NAMES, partOf } from "@/lib/parts";
+import type { Blocked, Part, Rules, Submission } from "@/lib/v2-types";
 import { Message, useAction } from "../ui";
 
 type Data = { battalion: string; effectiveDate: string; svTaken: boolean; nChoices: number; blocked: Blocked; submission: Submission | null };
@@ -25,7 +26,9 @@ export function Reselection({ badge, period, data, canAct }: { badge: string; pe
   const [choices, setChoices] = useState(() => Array.from({ length: data.nChoices }, (_, i) => ({
     start: s?.sv[i]?.[0] ?? "", len: (s?.sv[i]?.length === 4 ? 4 : 2) as 2 | 4,
   })));
-  const [pto, setPto] = useState(() => (s?.pto.length ? s.pto.map((p) => ({ date: p.date, code: p.code === "H" ? "H" : "V" })) : [{ date: "", code: "V" }]));
+  const [pto, setPto] = useState<{ date: string; code: "V" | "H"; part: Part }[]>(() => (s?.pto.length
+    ? s.pto.map((p) => ({ date: p.date, code: p.code === "H" ? "H" : "V", part: partOf(p.part) }))
+    : [{ date: "", code: "V", part: "full" }]));
   const [errors, setErrors] = useState<string[]>([]);
   const { busy, msg, run } = useAction();
   const from = data.effectiveDate > period.start ? data.effectiveDate : period.start;
@@ -46,7 +49,7 @@ export function Reselection({ badge, period, data, canAct }: { badge: string; pe
   async function save() {
     setErrors([]);
     const sv = declined ? [] : choices.filter((c) => !fewer || c.start).map((c) => block(c.start, c.len));
-    const days = pto.filter((p) => p.date).map((p) => ({ date: p.date, code: p.code }));
+    const days = pto.filter((p) => p.date).map((p) => ({ date: p.date, code: p.code, part: p.part }));
     await run(async () => {
       const r = await leave<{ ok: boolean; errors?: string[]; submittedAt?: string }>({
         action: "submitReselection", badge, sv, pto: days, svDeclined: declined, svFewer: !declined && fewer,
@@ -99,7 +102,7 @@ export function Reselection({ badge, period, data, canAct }: { badge: string; pe
         )}
 
         <h3>Single PTO days</h3>
-        <p className="small">Any single {data.battalion}-Battalion shifts you want off from {fmt(from)} on, coded V or H. Optional.</p>
+        <p className="small">Any single {data.battalion}-Battalion shifts you want off from {fmt(from)} on, coded V or H: the full shift, or its AM or PM half. Optional.</p>
         {pto.map((p, i) => (
           <div key={i} className="form-row">
             <label className="field"><span>Day {i + 1}</span>
@@ -111,10 +114,15 @@ export function Reselection({ badge, period, data, canAct }: { badge: string; pe
                 <option value="V">V</option><option value="H">H</option>
               </select>
             </div>
+            <div className="field"><label htmlFor={`pto-part-${i}`}>Part</label>
+              <select id={`pto-part-${i}`} className="input" value={p.part} onChange={(e) => setPto(pto.map((x, j) => (j === i ? { ...x, part: partOf(e.target.value) } : x)))}>
+                {PARTS.map((q) => <option key={q} value={q}>{PART_NAMES[q]}</option>)}
+              </select>
+            </div>
             <button type="button" className="btn btn-ghost" aria-label={`Remove day ${i + 1}`} onClick={() => setPto(pto.filter((_, j) => j !== i))}>Remove</button>
           </div>
         ))}
-        <button type="button" className="chip-add" onClick={() => setPto([...pto, { date: "", code: "V" }])}>+ Add a day</button>
+        <button type="button" className="chip-add" onClick={() => setPto([...pto, { date: "", code: "V", part: "full" }])}>+ Add a day</button>
 
         {errors.length ? <ul className="errors" role="alert">{errors.map((e, i) => <li key={i}>{e}</li>)}</ul> : null}
         <Message msg={msg} />

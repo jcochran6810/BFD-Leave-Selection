@@ -38,6 +38,7 @@ dialog.modal textarea { width: 100%; min-height: 80px; }
 .table .nowrap { white-space: nowrap; }   /* "B-Battalion" never breaks at its hyphen */
 .table td.over { background: #fde9d9 !important; font-weight: 700; white-space: normal; }
 .table td.blocked-cell { background: #7f7f7f !important; color: #fff; font-weight: 700; }
+.table td.blocked-half { background: #d9d9d9 !important; }
 .table tbody th { background: transparent; color: var(--ink); font-weight: 600; padding: 7px 10px; border-bottom: 1px solid var(--line); }
 .table tbody tr:nth-child(even) th { background: #f8f9fb; }
 .table tr.b-day td, .table tr.b-day th { background: #f2f2f2; }

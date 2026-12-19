@@ -19,10 +19,11 @@ var TABS = {
   roster: { name: "Roster", headers: ["Badge", "First", "Last", "Battalion", "Rank", "Hire Date", "Rank Date"] },
   selections: { name: "Selections", headers: ["Badge", "Name", "Submitted At", "SV Declined", "Declined Remaining SV",
     "SV Choices", "Single PTO", "SV data", "PTO data"] },
-  blocked: { name: "Blocked Slots", headers: ["Date", "Slots Blocked", "Note"] },
-  awards: { name: "Awards", headers: ["Badge", "Name", "Date", "Code", "Basis", "Choice"] },
+  // Slots Blocked is filled when both halves are blocked alike; AM/PM Slots Blocked always (half shifts).
+  blocked: { name: "Blocked Slots", headers: ["Date", "Slots Blocked", "Note", "AM Slots Blocked", "PM Slots Blocked"] },
+  awards: { name: "Awards", headers: ["Badge", "Name", "Date", "Code", "Basis", "Choice", "Part"] },
   review: { name: "Chief Review - SV", headers: ["Badge", "Name", "Why not awarded", "Choices", "Choices data"] },
-  denied: { name: "PTO Denied", headers: ["Badge", "Name", "Date", "Code", "Reason"] },
+  denied: { name: "PTO Denied", headers: ["Badge", "Name", "Date", "Code", "Reason", "Part"] },
 };
 var SETTING_KEYS = ["periodStart", "periodEnd", "locked", "published", "lastRun"];
 
@@ -83,7 +84,7 @@ var PUBLIC = {
       if (errors.length) return { ok: false, errors: errors };
       var subs = submissions_(), at = new Date().toISOString();
       subs[b] = { sv: declined ? [] : sv.map(function (c) { return c.slice().sort(); }), svDeclined: declined, svFewer: fewer,
-        pto: pto.map(function (p) { return { date: p.date, code: p.code }; }).sort(function (x, y) { return x.date < y.date ? -1 : 1; }),
+        pto: pto.map(function (p) { return { date: p.date, code: p.code, part: R.partOf(p) }; }).sort(function (x, y) { return x.date < y.date ? -1 : 1; }),
         submittedAt: at };
       saveSubmissions_(subs, members_());
       return { ok: true, submittedAt: at };
@@ -142,11 +143,16 @@ var ADMIN = {
     if (!isIsoText_(q.start) || !isIsoText_(q.end) || q.end < q.start) fail_("Enter a valid start and end date.");
     var st = settings_(); st.periodStart = q.start; st.periodEnd = q.end; saveSettings_(st); return true;
   },
+  /* A full-shift block sets both halves; an AM or PM block sets that half and keeps the other. */
   blockDays: function (q) {
-    var slots = Number(q.slots);
-    if (!(slots >= 1 && slots <= R.MAX_PER_DAY) || !Array.isArray(q.dates) || !q.dates.every(isIsoText_)) fail_("Enter a valid date and number of slots.");
+    var slots = Number(q.slots), part = q.part == null ? "full" : q.part;
+    if (!(slots >= 1 && slots <= R.MAX_PER_DAY) || !Array.isArray(q.dates) || !q.dates.every(isIsoText_) ||
+        R.PARTS.indexOf(part) < 0) fail_("Enter a valid date, number of slots and part of the shift.");
     var b = blocked_();
-    q.dates.forEach(function (d) { b[d] = { slots: slots, note: String(q.note || "").slice(0, 80) }; });
+    q.dates.forEach(function (d) {
+      var old = R.blockOf(d, b);
+      b[d] = { am: part === "PM" ? old.AM : slots, pm: part === "AM" ? old.PM : slots, note: String(q.note || "").slice(0, 80) };
+    });
     saveBlocked_(b); return true;
   },
   unblockDay: function (q) { var b = blocked_(); delete b[q.date]; saveBlocked_(b); return true; },
@@ -154,12 +160,12 @@ var ADMIN = {
     var res = q.results || {}, mem = members_();
     var name = function (b) { var m = mem[b]; return m ? m.last + ", " + m.first : ""; };
     write_(TABS.awards, (res.awards || []).map(function (a) {
-      return [a.badge, name(a.badge), a.date, a.code, a.source === "SV" ? "SV choice " + a.choice : "Single PTO", a.choice == null ? "" : String(a.choice)];
+      return [a.badge, name(a.badge), a.date, a.code, a.source === "SV" ? "SV choice " + a.choice : "Single PTO", a.choice == null ? "" : String(a.choice), partText_(a)];
     }));
     write_(TABS.review, (res.svReview || []).map(function (x) {
       return [x.badge, name(x.badge), x.reason, (x.choices || []).map(function (c) { return c.map(R.fmtShort).join(", "); }).join(" | "), JSON.stringify(x.choices || [])];
     }));
-    write_(TABS.denied, (res.ptoDenied || []).map(function (x) { return [x.badge, name(x.badge), x.date, x.code, x.reason]; }));
+    write_(TABS.denied, (res.ptoDenied || []).map(function (x) { return [x.badge, name(x.badge), x.date, x.code, x.reason, partText_(x)]; }));
     var st = settings_(); st.locked = true; st.lastRun = new Date().toISOString(); saveSettings_(st);
     return true;
   },
@@ -189,13 +195,23 @@ function withLock_(fn) {
 // ---------------------------------------------------------------------------
 function book_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 
+var HEADERS_CHECKED_ = {};
 function tab_(t) {
   var sh = book_().getSheetByName(t.name);
   if (!sh) {
     sh = book_().insertSheet(t.name);
     sh.getRange(1, 1, 1, t.headers.length).setValues([t.headers]).setFontWeight("bold");
     sh.setFrozenRows(1);
+  } else if (!HEADERS_CHECKED_[t.name]) {
+    // A tab made by an older version of this script: add the headers of any newer columns (e.g. Part).
+    var row = sh.getRange(1, 1, 1, t.headers.length).getValues()[0];
+    if (row.some(function (v) { return String(v == null ? "" : v).trim() === ""; })) {
+      sh.getRange(1, 1, 1, t.headers.length)
+        .setValues([t.headers.map(function (h, i) { var v = String(row[i] == null ? "" : row[i]).trim(); return v || h; })])
+        .setFontWeight("bold");
+    }
   }
+  HEADERS_CHECKED_[t.name] = true;
   return sh;
 }
 
@@ -266,34 +282,40 @@ function saveSubmissions_(subs, mem) {
     var s = subs[b], m = mem[b];
     return [b, m ? m.last + ", " + m.first : "(not on roster)", s.submittedAt, s.svDeclined ? "Yes" : "No", s.svFewer ? "Yes" : "No",
       s.sv.map(function (c, i) { return (i + 1) + ") " + c.map(R.fmtShort).join(", "); }).join("  "),
-      s.pto.map(function (p) { return R.fmtShort(p.date) + " " + p.code; }).join(", "),
+      s.pto.map(function (p) { return R.fmtShort(p.date) + " " + R.codeLabel(p.code, p.part); }).join(", "),
       JSON.stringify(s.sv), JSON.stringify(s.pto)];
   });
   write_(TABS.selections, rows);
 }
 
+/* {iso: {am, pm, note}}. A row with only Slots Blocked (made before half shifts, or typed by hand) blocks both halves. */
 function blocked_() {
   var out = {};
+  var n = function (v) { return Math.min(R.MAX_PER_DAY, Math.max(0, Math.round(Number(v) || 0))); };
   read_(TABS.blocked).forEach(function (r) {
-    var n = Math.min(R.MAX_PER_DAY, Math.max(0, Math.round(Number(r[1]) || 0)));
-    if (isIsoText_(r[0]) && n > 0) out[r[0]] = { slots: n, note: r[2] };
+    var am = n(r[3] !== "" ? r[3] : r[1]), pm = n(r[4] !== "" ? r[4] : r[1]);
+    if (isIsoText_(r[0]) && (am > 0 || pm > 0)) out[r[0]] = { am: am, pm: pm, note: r[2] };
   });
   return out;
 }
 function saveBlocked_(b) {
-  write_(TABS.blocked, Object.keys(b).sort().map(function (d) { return [d, String(b[d].slots), b[d].note || ""]; }));
+  write_(TABS.blocked, Object.keys(b).sort().map(function (d) {
+    var x = R.blockOf(d, b);
+    return [d, x.AM === x.PM ? String(x.AM) : "", x.note, String(x.AM), String(x.PM)];
+  }));
 }
+function partText_(a) { var p = R.partOf(a); return p === "full" ? "Full" : p; }
 
 function results_() {
   return {
     awards: read_(TABS.awards).map(function (r) {
-      return { badge: r[0], date: r[2], code: r[3], source: /^SV/.test(r[4]) ? "SV" : "PTO", choice: r[5] ? Number(r[5]) : null };
+      return { badge: r[0], date: r[2], code: r[3], source: /^SV/.test(r[4]) ? "SV" : "PTO", choice: r[5] ? Number(r[5]) : null, part: R.partOf(r[6]) };
     }),
     svReview: read_(TABS.review).map(function (r) {
       var ch = []; try { ch = JSON.parse(r[4] || "[]"); } catch (e) { /* ignore */ }
       return { badge: r[0], reason: r[2], choices: ch };
     }),
-    ptoDenied: read_(TABS.denied).map(function (r) { return { badge: r[0], date: r[2], code: r[3], reason: r[4] }; }),
+    ptoDenied: read_(TABS.denied).map(function (r) { return { badge: r[0], date: r[2], code: r[3], reason: r[4], part: R.partOf(r[5]) }; }),
   };
 }
 

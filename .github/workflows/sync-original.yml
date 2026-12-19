@@ -83,7 +83,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           passed=true; report=""
-          for c in test:legacy-unchanged lint typecheck test test:db build; do
+          for c in test:legacy-unchanged test:sheet-script lint typecheck test test:db build; do
             if pnpm "$c" > "check.log" 2>&1; then report="$report✅ pnpm $c<br>"
             else passed=false; report="$report❌ pnpm $c<br>"; echo "::group::pnpm $c (failed)"; tail -60 check.log; echo "::endgroup::"; fi
           done
@@ -110,15 +110,25 @@ jobs:
           ref: main
       - name: Propose (and, when every check passed, merge) the change
         run: |
-          short="${SHA:0:7}"; branch="sync/original-$short"
-          if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then echo "Already proposed: $branch"; exit 0; fi
-          set +e; node scripts/sync-original.mjs "$SHA" > sync.log 2>&1; set -e; cat sync.log
+          short="${SHA:0:7}"; branch="sync/original-$short"; log="$RUNNER_TEMP/sync.log"
+          # Proposed before (open, merged or closed by the owner): nothing to do.
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=all&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq length)
+          if [ "$prs" != 0 ]; then echo "Already proposed: $branch"; exit 0; fi
+          set +e; node scripts/sync-original.mjs "$SHA" > "$log" 2>&1; set -e; cat "$log"
           git config user.name "github-actions[bot]"
           git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
           git add -A
           git commit -q -m "Sync from the original: texasfirehat/bfd-leave-selection@$short" -m "Brought in by .github/workflows/sync-original.yml."
-          git push -q origin "$branch"
+          # A branch with no pull request is left from a run that stopped before opening it
+          # (2026-12-17: GitHub refused to let Actions open pull requests). Replace it with what
+          # was just checked, so the pull request holds exactly the checked change.
+          if git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null; then
+            echo "::warning::$branch was left without a pull request by an earlier run; replacing it and opening the pull request now."
+            git push -q --force origin "$branch"
+          else
+            git push -q origin "$branch"
+          fi
           if [ "$CONFLICT" = "true" ]; then
             state="⚠️ **Needs a person:** the original changed a line this project also edits. Resolve the <<<<<<< marks in public/, run \`node scripts/legacy-unchanged.mjs --write\`, then \`pnpm check\` and \`pnpm test:db\`."
           elif [ "$PASSED" = "true" ]; then
@@ -126,9 +136,12 @@ jobs:
           else
             state="❌ **A check failed**, so this waits for the owner. If rules.js changed, the database's copy of the rules needs the same change in a new migration."
           fi
-          body="$(printf 'Original: https://github.com/texasfirehat/bfd-leave-selection/commit/%s\n\n%s\n\n%s\n\n```\n%s\n```\n\n---\n_Opened by the Sync from the original workflow._' "$SHA" "$state" "$REPORT" "$(tail -40 sync.log)")"
+          body="$(printf 'Original: https://github.com/texasfirehat/bfd-leave-selection/commit/%s\n\n%s\n\n%s\n\n```\n%s\n```\n\n---\n_Opened by the Sync from the original workflow._' "$SHA" "$state" "$REPORT" "$(tail -40 "$log")")"
           draft=false; [ "$CONFLICT" = "true" ] && draft=true
-          n=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Sync from the original ($short)" -f head="$branch" -f base=main -f body="$body" -F draft=$draft --jq .number)
+          if ! n=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Sync from the original ($short)" -f head="$branch" -f base=main -f body="$body" -F draft=$draft --jq .number); then
+            echo "::error::GitHub refused to open the pull request for $branch. Check Settings › Actions › General › Workflow permissions › \"Allow GitHub Actions to create and approve pull requests\". The next run tries again."
+            exit 1
+          fi
           echo "Pull request #$n"
           if [ "$CONFLICT" != "true" ] && [ "$PASSED" = "true" ]; then
             if gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$n/merge" -f merge_method=squash -f commit_title="Sync from the original ($short) (#$n)" > /dev/null; then
