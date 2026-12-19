@@ -1,0 +1,105 @@
+# Tells the owner when the hourly start of "Sync from the original" stops.
+#
+# The database starts "Sync from the original" at 17 past every hour (supabase/migrations/0007).
+# This watchdog runs on GitHub's own schedule: late and irregular, but independent of the
+# database. When nothing has started the sync for 2½ hours (two hourly starts missed), it:
+#   * opens one issue, "The hourly sync has stopped", assigned to the repository owner, so
+#     GitHub emails them. The issue says what to check.
+#   * starts the sync itself, so Patrick's changes still come in until the hourly start is back.
+# When the hourly start is back, it closes the issue. A run started by this watchdog does not
+# count as an hourly start.
+#
+# It also keeps itself switched on. GitHub switches off scheduled workflows in a public
+# repository after 60 days without commits. "Sync from the original" has no schedule of its own,
+# so GitHub never switches it off and the database can always start it.
+# It runs no code from any repository and uses only its own GITHUB_TOKEN.
+# To test the alert: Actions › Sync watchdog › Run workflow, with "Test the alert" ticked. That
+# opens the issue without starting a backup run. Run it again unticked to close the issue.
+name: Sync watchdog
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+    inputs:
+      test_alert:
+        description: "Test the alert: open the issue as if the hourly sync had stopped"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: sync-watchdog
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write   # start the sync; keep this workflow switched on
+      issues: write    # the alert issue
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      TEST_ALERT: ${{ github.event.inputs.test_alert || 'false' }}
+      TITLE: The hourly sync has stopped
+      LIMIT_MINUTES: "150"
+    steps:
+      - name: Check the hourly start; alert, or close the alert
+        run: |
+          set -euo pipefail
+          # The newest run of the sync that this watchdog did not start: the database's hourly start, or a person's.
+          last=$(gh api "repos/$REPO/actions/workflows/sync-original.yml/runs?event=workflow_dispatch&per_page=100" \
+            --jq '[.workflow_runs[] | select(.triggering_actor.login != "github-actions[bot]")][0].created_at // ""')
+          if [ -n "$last" ]; then age=$(( ($(date -u +%s) - $(date -u -d "$last" +%s)) / 60 )); else age=999999; fi
+          echo "Last hourly start: ${last:-never} ($age minutes ago)"
+          open=$(gh api "repos/$REPO/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .user.login == \"github-actions[bot]\" and .title == \"$TITLE\") | .number][0] // \"\"")
+
+          if [ "$TEST_ALERT" = true ] || [ "$age" -gt "$LIMIT_MINUTES" ]; then
+            if [ -n "$open" ]; then
+              echo "The alert is already open: #$open"
+            else
+              if [ "$TEST_ALERT" = true ]; then
+                first="**This is a test of the alert.** The hourly sync is fine. Run Actions › Sync watchdog again, without ticking \"Test the alert\", to close this issue."
+              elif [ -n "$last" ]; then
+                first="Nothing has started \"Sync from the original\" for $(( age / 60 )) hours. The last hourly start was ${last/T/ at } (UTC)."
+              else
+                first="No hourly start of \"Sync from the original\" was found."
+              fi
+              body="$first
+
+          The database is meant to start it at 17 past every hour. Until it does again, this watchdog starts the sync itself every few hours, so Patrick's changes still come in, only later.
+
+          **What to check.** In Supabase (Station Insight › SQL Editor), run:
+
+              select * from leave_selection_private.sync_original_status();
+
+          Its last column says what is wrong and what to do. Most often the GitHub token was deleted or revoked. Make a new token (docs/owner-setup-checklist.md, \"Hourly sync\") and run the connect line again.
+
+          This issue closes itself once the hourly start is back. Assigned to @$OWNER so that GitHub emails you.
+
+          ---
+          _Sync watchdog workflow._"
+              n=$(gh api "repos/$REPO/issues" -f title="$TITLE" -f body="$body" -f "assignees[]=$OWNER" --jq .number)
+              echo "Opened the alert: #$n"
+            fi
+            if [ "$TEST_ALERT" != true ]; then
+              gh api -X POST "repos/$REPO/actions/workflows/sync-original.yml/dispatches" -f ref=main
+              echo "Started the sync as a backup."
+              echo "::warning::The hourly sync has stopped (last start: ${last:-never}). The alert issue is open."
+            fi
+          else
+            if [ -n "$open" ]; then
+              gh api "repos/$REPO/issues/$open/comments" -f body="The hourly start is back. The last start was ${last/T/ at } (UTC). Closing.
+
+          ---
+          _Sync watchdog workflow._" > /dev/null
+              gh api -X PATCH "repos/$REPO/issues/$open" -f state=closed -f state_reason=completed > /dev/null
+              echo "Closed the alert: #$open"
+            fi
+            echo "The hourly sync is running."
+          fi
+
+      - name: Stay switched on (GitHub switches off scheduled workflows after 60 days without commits)
+        run: gh api -X PUT "repos/$REPO/actions/workflows/sync-watchdog.yml/enable" || echo "::warning::Could not keep the watchdog switched on."

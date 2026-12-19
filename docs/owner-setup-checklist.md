@@ -112,7 +112,13 @@ Ticked items are done. Each open item needs your approval or a click only you ca
          Supabase Vault and can only start this repository's workflows.
       6. A minute later: `select * from leave_selection_private.sync_original_status();` says
          **Working**. When the token ends or is deleted it says so; make a new one and run step 5
-         again. Until then GitHub's own (late) schedule still runs the sync.
+         again.
+      7. If the hourly start ever stops (two missed hours), **Sync watchdog** opens an issue,
+         "The hourly sync has stopped", assigned to you. GitHub emails you about it. Until the
+         hourly start is back, the watchdog starts the sync itself every few hours, and it closes
+         the issue once the hourly start is back. For the email: github.com › Settings ›
+         Notifications › "Participating, @mentions and custom" must include **Email** (on by
+         default). To test: Actions › Sync watchdog › Run workflow, tick "Test the alert".
 - [ ] Optional: invite `texasfirehat` (Settings › Collaborators › Add people, role Write) if
       Patrick should also open pull requests here directly. Not needed for the sync.
 
