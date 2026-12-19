@@ -10,6 +10,7 @@ const root = new URL("../../", import.meta.url);
 const CODE = readFileSync(new URL("integrations/google-sheet/Code.gs", root), "utf8");
 const COPY = JSON.parse(readFileSync(new URL("integrations/google-sheet/test-copy.json", root), "utf8"));
 const KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const SHEET_ID = "1TestSheetIdOfTheSpreadsheetTheScriptIsAttachedTo";
 const TABS = ["Awarded Leave", "Leave Calendar", "Not Awarded", "Selections", "Change Log"];
 
 type Cell = { value?: unknown; format?: string; bg?: string; color?: string; weight?: string };
@@ -64,9 +65,10 @@ class FakeRange {
   setFontWeight(v: string) { return this.setFontWeights(this.all(v)); }
 }
 
-function google(opts: { key?: string | null; locked?: boolean } = {}) {
+function google(opts: { key?: string | null; sheetId?: string | null; locked?: boolean } = {}) {
   const props = new Map<string, string>();
   if (opts.key !== null) props.set("LEAVE_SELECTION_KEY", opts.key ?? KEY);
+  if (opts.key !== null && opts.sheetId !== null) props.set("LEAVE_SELECTION_SHEET", opts.sheetId ?? SHEET_ID);   // saved at Connect
   const owners = new FakeSheet("Sheet1", 1000, 26);
   owners.cell(1, 1).value = "the owner's own tab";
   const sheets = [owners];
@@ -75,10 +77,16 @@ function google(opts: { key?: string | null; locked?: boolean } = {}) {
     getSheets: () => sheets,
     insertSheet: (n: string, i: number) => { const s = new FakeSheet(n); sheets.splice(i, 0, s); return s; },
     getSpreadsheetTimeZone: () => "America/Chicago",
+    getId: () => SHEET_ID,
   };
   const ctx: Record<string, unknown> = {
     console,
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush: () => undefined },
+    // As in a web app call (doPost): Google gives no active sheet, only openById.
+    SpreadsheetApp: {
+      getActiveSpreadsheet: (): unknown => null,
+      openById: (id: string) => { if (id !== SHEET_ID) throw new Error(`No spreadsheet ${id}`); return ss; },
+      flush: () => undefined,
+    },
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k: string) => props.get(k) ?? null,
@@ -114,7 +122,7 @@ function google(opts: { key?: string | null; locked?: boolean } = {}) {
     expect(payload).toMatch(/^[\x01-\x7e]*$/);
     return post(JSON.stringify({ payload, signature: createHmac("sha256", key).update(payload, "utf8").digest("hex") }));
   };
-  return { ctx, props, sheets, tab: (n: string) => sheets.find((s) => s.name === n)!, post, send };
+  return { ctx, ss, props, sheets, tab: (n: string) => sheets.find((s) => s.name === n)!, post, send };
 }
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : v);
@@ -147,6 +155,31 @@ describe("the sheet's script (Code.gs)", () => {
     expect(g.post(tampered)).toMatchObject({ ok: false, error: expect.stringMatching(/not signed/) });
     expect(g.sheets.map((s) => s.name)).toEqual(["Sheet1"]);
     expect(google({ locked: true }).send(COPY)).toMatchObject({ ok: false, error: expect.stringMatching(/busy/) });
+  });
+
+  it("remembers its sheet at Connect, because a web app call has no active sheet", () => {
+    const g = google({ key: null });
+    const app = g.ctx.SpreadsheetApp as { getActiveSpreadsheet: () => unknown };
+    const URL_ = "https://script.google.com/macros/s/AKfycbTestDeploymentId0123456789/exec";
+    let dialog = "";
+    app.getActiveSpreadsheet = () => g.ss;   // the menu runs in the open sheet
+    Object.assign(app, { getUi: () => ({ showModalDialog: (h: { html: string }) => (dialog = h.html) }) });
+    Object.assign(g.ctx, {
+      ScriptApp: { getService: () => ({ getUrl: () => URL_ }) },
+      HtmlService: { createHtmlOutput: (html: string) => { const o = { html, setWidth: () => o, setHeight: () => o }; return o; } },
+    });
+    (g.ctx.lsConnect as () => void)();
+    const key = g.props.get("LEAVE_SELECTION_KEY")!;
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(g.props.get("LEAVE_SELECTION_SHEET")).toBe(SHEET_ID);
+    expect(dialog).toContain(`sheet_mirror_connect('${URL_}', '${key}');`);
+    app.getActiveSpreadsheet = () => null;   // then the database's copy arrives through the web app
+    expect(g.send(COPY, key)).toMatchObject({ ok: true, version: COPY.version });
+    expect(g.sheets.map((s) => s.name)).toEqual(["Sheet1", ...TABS]);
+    // a key with no saved sheet (and no active one) asks to connect again, writing nothing
+    const old = google({ sheetId: null });
+    expect(old.send(COPY)).toMatchObject({ ok: false, error: expect.stringMatching(/Connect again/) });
+    expect(old.sheets.map((s) => s.name)).toEqual(["Sheet1"]);
   });
 
   it("writes the posted copy to five tabs, leaving the owner's tabs alone", () => {

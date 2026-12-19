@@ -14,6 +14,7 @@ var LS_KEY = "LEAVE_SELECTION_KEY";            // the shared key (Supabase Vault
 var LS_VERSION = "LEAVE_SELECTION_VERSION";    // the newest copy shown
 var LS_RECEIVED = "LEAVE_SELECTION_RECEIVED";  // when it came
 var LS_SUMMARY = "LEAVE_SELECTION_SUMMARY";    // what it held, for Status
+var LS_SHEET = "LEAVE_SELECTION_SHEET";        // this sheet's ID: a web app has no "active" sheet
 var LS_TABS = { awarded: "Awarded Leave", calendar: "Leave Calendar", notAwarded: "Not Awarded", selections: "Selections", log: "Change Log" };
 var LS_ORIGIN = {
   draw: "Annual selection",
@@ -54,6 +55,8 @@ function lsConnect() {
   }
   var key = props.getProperty(LS_KEY);
   if (!key) { key = lsMakeKey_(); props.setProperty(LS_KEY, key); }
+  // Copies arrive through the web app, where Google gives no "active" sheet: remember this one.
+  props.setProperty(LS_SHEET, SpreadsheetApp.getActiveSpreadsheet().getId());
   lsShowSql_(url, key);
 }
 
@@ -148,7 +151,9 @@ function lsReceive_(body) {
   try {
     var last = Number(props.getProperty(LS_VERSION) || 0);
     if (!(Number(data.version) > last)) return { ok: true, version: last, skipped: true };   // a newer copy is already shown
-    lsWrite_(SpreadsheetApp.getActiveSpreadsheet(), data);
+    var ss = lsSheet_(props);
+    if (!ss) return { ok: false, error: "The script does not know its sheet yet. Connect again: Leave Selection › Connect to Leave Selection." };
+    lsWrite_(ss, data);
     SpreadsheetApp.flush();
     var summary = {
       department: data.department, updated: data.updated, state: lsState_(data),
@@ -159,6 +164,13 @@ function lsReceive_(body) {
     lock.releaseLock();
   }
   return { ok: true, version: data.version };
+}
+
+/* The sheet to write: by the ID saved at Connect (a web app call has no active sheet). */
+function lsSheet_(props) {
+  var id = props.getProperty(LS_SHEET);
+  if (id) return SpreadsheetApp.openById(id);
+  try { return SpreadsheetApp.getActiveSpreadsheet(); } catch (e) { return null; }
 }
 
 function lsHmac_(text, key) {

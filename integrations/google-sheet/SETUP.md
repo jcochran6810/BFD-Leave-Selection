@@ -37,7 +37,9 @@ project.
 
    Click **Deploy**. Google asks you to allow the script. If it says "Google hasn't verified this
    app", that is because you made it yourself: **Advanced › Go to Leave Selection live copy
-   (unsafe) › Allow**. The script can see and change **only this one sheet**.
+   (unsafe) › Allow**. Google's screen says the script may see and change your spreadsheets:
+   copies arrive through the web app, which Google does not tie to one sheet, so the script opens
+   this sheet by its ID (saved when you click **Connect**) and touches no other.
    ("Anyone" lets the database send the copy without a Google sign-in. The key protects it.)
 4. **Connect.** Go back to the sheet and reload the page. A **Leave Selection** menu appears after a
    few seconds. Click **Leave Selection › Connect to Leave Selection…**. If it asks for the web app
@@ -75,6 +77,7 @@ select * from leave_selection_private.sheet_mirror_status();
 | A Google sign-in page, or HTTP 401/403 | The deployment's **Who has access** must be **Anyone** (step 3). |
 | `Script function not found: doPost` | `Code.gs` was not saved, or the deployment is of an older version: save it, then deploy a new version. |
 | `The sheet's key is missing from Supabase Vault` | Run the connect line again. |
+| `The script does not know its sheet yet` | **Leave Selection › Connect…** (it saves the sheet's ID), then run its line again. |
 | `No answer from Google` | Google was slow or down. Nothing to do: it is sent again. |
 
 `up_to_date` turns true once Google confirms the latest copy.
