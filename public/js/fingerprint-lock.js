@@ -14,7 +14,15 @@
      a switch on My leave, the only thing that turns it off. Signing out KEEPS it (it holds only
      the person's id and fingerprint key ids): otherwise whoever picked up a locked phone could tap
      "Sign out", then "Sign in with Station Insight", and be in with no fingerprint. Kept, a
-     one-click arrival for that person locks; a password typed on the sign-in page does not.
+     one-click arrival for that person locks.
+   - The tab's marks name a person. "Unlocked" names who unlocked it (by fingerprint, or by typing
+     their password); "signed in" names who typed their password on the sign-in page, and when
+     (10 minutes; src/app/sign-in, with the user id this site's server checked). The lock is
+     skipped only when the mark names the person signed in now: a mark naming someone else, or an
+     older one naming nobody, never skips it, and a one-click arrival never writes one. Otherwise a
+     coworker on a locked phone could sign in with their OWN password (whose mark stays until a
+     locked page reads it), then tap "Sign in with Station Insight", which signs in as the phone's
+     owner, and find the owner's app open. Signing out removes both marks.
    It is a lock on this phone's screen, not a sign-in: the session stays as it is (R3).
 
    Loaded by both kinds of page: the original site at "/" (src/app/route.ts adds it right after
@@ -34,13 +42,13 @@
   var KEYS = {
     config: "ls:fingerprint-lock",               // localStorage: { userId, rpId, credentialIds }: this device, this person
     offered: "ls:fingerprint-lock:offered",      // localStorage: [userId, …] already asked on this device
-    unlocked: "ls:fingerprint-lock:unlocked",    // sessionStorage: userId: this tab is open
+    unlocked: "ls:fingerprint-lock:unlocked",    // sessionStorage: userId: this tab is open, for this person
     hiddenAt: "ls:fingerprint-lock:hidden-at",   // sessionStorage: when this tab's page was last hidden or left (ms)
-    signedIn: "ls:fingerprint-lock:signed-in",   // sessionStorage: when a password was typed in this tab (ms; src/app/sign-in)
+    signedIn: "ls:fingerprint-lock:signed-in",   // sessionStorage: { userId, at }: who typed their password in this tab, and when (ms; src/app/sign-in)
   };
   var NAVIGATION_MS = 10000;   // a page of this site loading this soon after the last was hidden: moving around the app
   var QUIET_MS = 1500;         // after a fingerprint prompt the phone may hide and show the page once more
-  var SIGNED_IN_MS = 10 * 60 * 1000;   // a password typed this long ago still opens the first page without the lock
+  var SIGNED_IN_MS = 10 * 60 * 1000;   // a password typed this long ago still opens that person's first page without the lock
   var MAX_IDS = 50;
   var ID = /^[A-Za-z0-9_-]{16,1400}$/;   // a WebAuthn credential id, base64url
   var RP = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
@@ -83,11 +91,19 @@
   function readOffered(raw) {
     try { var v = JSON.parse(raw || "[]"); return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string"; }) : []; } catch (e) { return []; }
   }
-  /** Was a password typed in this tab a moment ago (the mark the sign-in page leaves)? */
-  function justSignedIn(mark, now) {
-    var at = Number(mark);
-    if (mark === null || mark === undefined || mark === "" || !isFinite(at)) return false;
-    return now - at >= 0 && now - at <= SIGNED_IN_MS;
+  /**
+   * Who typed their password in this tab a moment ago (the mark the sign-in page leaves, { userId, at }):
+   * their user id, or null for no mark, one older than 10 minutes or from the future, or the older
+   * mark that was only a time and named nobody.
+   */
+  function signedInBy(mark, now) {
+    if (typeof mark !== "string" || !mark) return null;
+    var v;
+    try { v = JSON.parse(mark); } catch (e) { return null; }
+    if (!v || typeof v !== "object" || typeof v.userId !== "string" || !v.userId) return null;
+    var at = v.at;
+    if (typeof at !== "number" || !isFinite(at)) return null;
+    return now - at >= 0 && now - at <= SIGNED_IN_MS ? v.userId : null;
   }
 
   /** The "already asked" list with this person added (the 20 most recent people only). */
@@ -101,12 +117,15 @@
    * A page of this site has just loaded: lock it? Only with the lock on for this person on this
    * device — whatever the browser now says it is ("Request desktop site" changes the browser's
    * word, not who is holding the phone; being a phone decides only the offer and turning it on).
-   * Not right after a password was typed. Otherwise yes, unless this tab was unlocked for
-   * this person and the last page was hidden at most 10 seconds ago (moving around the app).
+   * Not right after THIS person typed their password in this tab (`signedInAs`, the sign-in mark's
+   * person: a mark naming someone else, or nobody, does not count). Otherwise yes, unless this tab
+   * was unlocked for this person and the last page was hidden at most 10 seconds ago (moving
+   * around the app).
    */
   function lockOnLoad(s) {
     if (!s.enabled) return false;
-    if (s.justSignedIn) return false;
+    if (typeof s.userId !== "string" || !s.userId) return true;
+    if (s.signedInAs === s.userId) return false;
     if (s.unlockedFor !== s.userId) return true;
     if (s.hiddenAt === null || s.hiddenAt === undefined) return false;
     var away = s.now - s.hiddenAt;
@@ -318,10 +337,11 @@
         });
     }
 
-    /** At sign-out: this tab's marks go; the lock setting (and the offer already made) stay. */
+    /** At sign-out: this tab's marks go (unlocked, hidden, signed in); the lock setting (and the offer already made) stay. */
     function forget() {
       ss.remove(KEYS.unlocked);
       ss.remove(KEYS.hiddenAt);
+      ss.remove(KEYS.signedIn);
     }
 
     /** This person's fingerprints, from Station Insight through this site's server; null when there are none or it cannot be asked. */
@@ -398,11 +418,12 @@
 
     /* --- when to lock */
     if (userId) {
-      var fresh = justSignedIn(ss.get(KEYS.signedIn), now());
+      // read once, by the first page that runs the lock, whoever it names
+      var signedInAs = signedInBy(ss.get(KEYS.signedIn), now());
       ss.remove(KEYS.signedIn);
       var hidden = Number(ss.get(KEYS.hiddenAt));
       var enabled = !!config();
-      if (lockOnLoad({ phone: phone, enabled: enabled, userId: userId, unlockedFor: ss.get(KEYS.unlocked), hiddenAt: ss.get(KEYS.hiddenAt) === null ? null : hidden, now: now(), justSignedIn: fresh })) {
+      if (lockOnLoad({ phone: phone, enabled: enabled, userId: userId, unlockedFor: ss.get(KEYS.unlocked), hiddenAt: ss.get(KEYS.hiddenAt) === null ? null : hidden, now: now(), signedInAs: signedInAs })) {
         lockNow();
       } else if (enabled) {
         opened();
@@ -420,7 +441,7 @@
         // back or forward to this page: moving around the app when it was left a moment ago
         quietUntil = now() + QUIET_MS;
         var h = ss.get(KEYS.hiddenAt);
-        if (!locked && lockOnLoad({ phone: phone, enabled: !!config(), userId: userId, unlockedFor: ss.get(KEYS.unlocked), hiddenAt: h === null ? null : Number(h), now: now(), justSignedIn: false })) lockNow();
+        if (!locked && lockOnLoad({ phone: phone, enabled: !!config(), userId: userId, unlockedFor: ss.get(KEYS.unlocked), hiddenAt: h === null ? null : Number(h), now: now(), signedInAs: null })) lockNow();
         else if (!locked && config()) opened();
       });
       // the header's Sign out (a form) goes through signOut(), so the lock goes with the sign-in
@@ -439,7 +460,7 @@
   }
 
   return {
-    KEYS: KEYS, NAVIGATION_MS: NAVIGATION_MS, QUIET_MS: QUIET_MS, SIGNED_IN_MS: SIGNED_IN_MS, justSignedIn: justSignedIn,
+    KEYS: KEYS, NAVIGATION_MS: NAVIGATION_MS, QUIET_MS: QUIET_MS, SIGNED_IN_MS: SIGNED_IN_MS, signedInBy: signedInBy,
     cleanIds: cleanIds, rpIdFits: rpIdFits, makeConfig: makeConfig, readConfig: readConfig,
     readOffered: readOffered, markOffered: markOffered,
     lockOnLoad: lockOnLoad, lockOnReturn: lockOnReturn, shouldOffer: shouldOffer, verified: verified,

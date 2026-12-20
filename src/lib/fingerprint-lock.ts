@@ -1,11 +1,25 @@
 // The fingerprint lock's server half (Station Insight docs/suite/STAY_SIGNED_IN.md, R4). The lock
 // itself runs in the browser (public/js/fingerprint-lock.js); the server says who is signed in and
 // whether this is a phone (the suite's one rule, session-length.ts), and fetches the person's
-// fingerprint ids from Station Insight for /api/fingerprint-lock.
+// fingerprint ids from Station Insight for /api/fingerprint-lock. Also the mark the password
+// sign-in form leaves for the lock (safe in the browser: nothing here is secret).
 import { stationInsightUrl } from "@/lib/env";
 
 export const LOCK_SCRIPT = "/js/fingerprint-lock.js";
 export const MINE_PATH = "/api/modules/fingerprint/mine";
+
+/** sessionStorage key of the mark a typed password leaves (the lock's KEYS.signedIn). */
+export const SIGNED_IN_KEY = "ls:fingerprint-lock:signed-in";
+
+/**
+ * The mark a typed password leaves in this tab: WHO signed in (the user id this site's server
+ * checked) and when. The lock skips itself on the next page only for that same person, within 10
+ * minutes (signedInBy in public/js/fingerprint-lock.js). Only the password form writes it; a
+ * one-click arrival never does.
+ */
+export function signedInMark(userId: string, at: number): string {
+  return JSON.stringify({ userId, at });
+}
 
 export type LockBoot = { app: string; userId: string; phone: boolean; mine: string; signOut: string };
 

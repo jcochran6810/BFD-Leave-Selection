@@ -177,6 +177,11 @@ describe("POST /api/session (after a password sign-in): the same lengths", () =>
     expect((await keep(COMPUTER, token(0))).status).toBe(200);
     expect(cookie("ls_at")!.maxAge).toBe(12 * 3600);
   });
+  it("answers who signed in (the auth server's word), for the fingerprint lock's signed-in mark", async () => {
+    const r = await keep(COMPUTER, token(0));
+    expect(await r.json()).toEqual({ ok: true, userId: "a0000000-0000-4000-8000-000000000003" });
+    expect(r.headers.get("cache-control")).toBe("no-store");
+  });
   it("a phone: what is left of 90 days from sign-in", async () => {
     expect((await keep(IPHONE, token(10))).status).toBe(200);
     const left = cookie("ls_rt")!.maxAge!;

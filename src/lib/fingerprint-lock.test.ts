@@ -2,13 +2,15 @@
 // public/js/fingerprint-lock.js (when to lock, what the phone keeps, what a prompt must prove), the
 // script on a stand-in page, and GET /api/fingerprint-lock (Station Insight's answer, passed on).
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { SIGNED_IN_KEY, signedInMark } from "@/lib/fingerprint-lock";
 
 type Config = { userId: string; rpId: string; credentialIds: string[] };
-type LoadState = { phone: boolean; enabled: boolean; userId: string; unlockedFor: string | null; hiddenAt: number | null; now: number; justSignedIn: boolean };
+type LoadState = { phone: boolean; enabled: boolean; userId: string; unlockedFor: string | null; hiddenAt: number | null; now: number; signedInAs: string | null };
 type ReturnState = { phone: boolean; enabled: boolean; locked: boolean; prompting: boolean; inBfcache: boolean; now: number; quietUntil: number };
 type Api = { state(): { phone: boolean; supported: boolean; enabled: boolean }; enable(): Promise<string>; disable(): void; forget(): void; signOut(): Promise<boolean> };
 const require = createRequire(import.meta.url);
@@ -22,7 +24,7 @@ const L = require("../../public/js/fingerprint-lock.js") as {
   readConfig(raw: unknown, userId: unknown): Config | null;
   markOffered(raw: string | null, userId: string): string;
   readOffered(raw: string | null): string[];
-  justSignedIn(mark: string | null, now: number): boolean;
+  signedInBy(mark: string | null, now: number): string | null;
   lockOnLoad(s: LoadState): boolean;
   lockOnReturn(s: ReturnState): boolean;
   shouldOffer(s: { phone: boolean; supported: boolean; enabled: boolean; offered: string[]; userId: string }): boolean;
@@ -84,7 +86,7 @@ describe("what this phone keeps", () => {
 
 describe("when it locks", () => {
   const T = 1_800_000_000_000;
-  const load = (over: Partial<LoadState>) => L.lockOnLoad({ phone: true, enabled: true, userId: ME, unlockedFor: ME, hiddenAt: T - 2000, now: T, justSignedIn: false, ...over });
+  const load = (over: Partial<LoadState>) => L.lockOnLoad({ phone: true, enabled: true, userId: ME, unlockedFor: ME, hiddenAt: T - 2000, now: T, signedInAs: null, ...over });
   it("locks a fresh launch: this tab was never unlocked, or for someone else", () => {
     expect(load({ unlockedFor: null, hiddenAt: null })).toBe(true);
     expect(load({ unlockedFor: OTHER })).toBe(true);
@@ -100,17 +102,38 @@ describe("when it locks", () => {
     expect(load({ hiddenAt: T - 3_600_000 })).toBe(true);
     expect(load({ hiddenAt: T + 5000 })).toBe(true);
   });
-  it("never locks with the lock off, or the page a password was just typed for", () => {
+  it("never locks with the lock off, or the page this same person just typed their password for", () => {
     expect(load({ enabled: false, unlockedFor: null })).toBe(false);
     expect(load({ enabled: false, phone: false, unlockedFor: null })).toBe(false);
-    expect(load({ justSignedIn: true, unlockedFor: null })).toBe(false);
+    expect(load({ signedInAs: ME, unlockedFor: null })).toBe(false);
   });
-  it("counts the sign-in page's mark for 10 minutes only", () => {
-    expect(L.justSignedIn(String(T - 1000), T)).toBe(true);
-    expect(L.justSignedIn(String(T - L.SIGNED_IN_MS - 1), T)).toBe(false);
-    expect(L.justSignedIn(String(T + 1000), T)).toBe(false);
-    expect(L.justSignedIn("1", T)).toBe(false);
-    expect(L.justSignedIn(null, T)).toBe(false);
+  it("a password typed by someone else, or a mark naming nobody, never skips the lock", () => {
+    expect(load({ signedInAs: OTHER, unlockedFor: null })).toBe(true);
+    expect(load({ signedInAs: OTHER, unlockedFor: OTHER })).toBe(true);
+    expect(load({ signedInAs: null, unlockedFor: null })).toBe(true);
+    expect(load({ signedInAs: "", unlockedFor: null })).toBe(true);
+    // a page that somehow does not say who is signed in is never matched to a mark
+    expect(load({ userId: "", signedInAs: null, unlockedFor: null })).toBe(true);
+    expect(load({ userId: undefined as unknown as string, signedInAs: undefined as unknown as null, unlockedFor: null })).toBe(true);
+  });
+  it("reads the sign-in page's mark as the person it names, for 10 minutes only", () => {
+    expect(L.KEYS.signedIn).toBe(SIGNED_IN_KEY);
+    expect(L.SIGNED_IN_MS).toBe(10 * 60 * 1000);
+    expect(L.signedInBy(signedInMark(ME, T - 1000), T)).toBe(ME);
+    expect(L.signedInBy(signedInMark(OTHER, T - 1000), T)).toBe(OTHER);
+    expect(L.signedInBy(signedInMark(ME, T - L.SIGNED_IN_MS), T)).toBe(ME);
+    expect(L.signedInBy(signedInMark(ME, T - L.SIGNED_IN_MS - 1), T)).toBeNull();
+    expect(L.signedInBy(signedInMark(ME, T + 1000), T)).toBeNull();
+    expect(L.signedInBy(null, T)).toBeNull();
+    expect(L.signedInBy("", T)).toBeNull();
+  });
+  it("an older mark that was only a time, or one naming nobody, names nobody", () => {
+    expect(L.signedInBy(String(T - 1000), T)).toBeNull();
+    expect(L.signedInBy("1", T)).toBeNull();
+    for (const v of [{ at: T - 1000 }, { userId: "", at: T - 1000 }, { userId: 7, at: T - 1000 }, { userId: ME }, { userId: ME, at: String(T - 1000) }, [ME, T - 1000], null]) {
+      expect(L.signedInBy(JSON.stringify(v), T)).toBeNull();
+    }
+    expect(L.signedInBy("{", T)).toBeNull();
   });
   it("locks every time the page comes back, except around a fingerprint prompt or a back/forward return", () => {
     const back = (over: Partial<ReturnState>) => L.lockOnReturn({ phone: true, enabled: true, locked: false, prompting: false, inBfcache: false, now: T, quietUntil: 0, ...over });
@@ -287,13 +310,48 @@ describe("the lock on a page", () => {
     expect(page({ local: p.win.localStorage as FakeStorage, session }).overlay()).not.toBeNull();
     vi.useRealTimers();
   });
-  it("does not lock the page a password was just typed for", () => {
+  it("does not lock the page this same person just typed their password for (within 10 minutes)", () => {
     const session = new FakeStorage();
-    session.setItem(L.KEYS.signedIn, String(Date.now()));
+    session.setItem(L.KEYS.signedIn, signedInMark(ME, Date.now() - 9 * 60 * 1000));
     const p = page({ local: turnedOn(), session });
     expect(p.overlay()).toBeNull();
     expect(session.getItem(L.KEYS.signedIn)).toBeNull();
     expect(session.getItem(L.KEYS.unlocked)).toBe(ME);
+  });
+  it("locks when the password was typed by someone else: their own sign-in, then one click as the phone's owner", () => {
+    // a coworker signs in with their OWN password (the mark names them), then "Sign in with Station
+    // Insight" signs in as the owner, whose lock is on: the owner's page is locked
+    const session = new FakeStorage();
+    session.setItem(L.KEYS.signedIn, signedInMark(OTHER, Date.now()));
+    const p = page({ local: turnedOn(), session });
+    expect(p.overlay()).not.toBeNull();
+    expect(p.hidden()).toBe(true);
+    expect(session.getItem(L.KEYS.signedIn)).toBeNull();
+    expect(session.getItem(L.KEYS.unlocked)).toBeNull();
+  });
+  it("locks with the older mark that was only a time and named nobody", () => {
+    const session = new FakeStorage();
+    session.setItem(L.KEYS.signedIn, String(Date.now()));
+    const p = page({ local: turnedOn(), session });
+    expect(p.overlay()).not.toBeNull();
+    expect(session.getItem(L.KEYS.signedIn)).toBeNull();
+  });
+  it("locks when this person's password was typed more than 10 minutes ago", () => {
+    const session = new FakeStorage();
+    session.setItem(L.KEYS.signedIn, signedInMark(ME, Date.now() - L.SIGNED_IN_MS - 1000));
+    expect(page({ local: turnedOn(), session }).overlay()).not.toBeNull();
+  });
+  it("forget() (sign-out) removes this tab's marks, the signed-in mark included, and keeps the setting", () => {
+    const session = new FakeStorage();
+    const p = page({ local: turnedOn(), session });
+    session.setItem(L.KEYS.unlocked, ME);
+    session.setItem(L.KEYS.hiddenAt, String(Date.now()));
+    session.setItem(L.KEYS.signedIn, signedInMark(ME, Date.now()));
+    p.api.forget();
+    expect(session.getItem(L.KEYS.unlocked)).toBeNull();
+    expect(session.getItem(L.KEYS.hiddenAt)).toBeNull();
+    expect(session.getItem(L.KEYS.signedIn)).toBeNull();
+    expect(p.win.localStorage.getItem(L.KEYS.config)).not.toBeNull();
   });
   it("Sign out signs out (only once that has happened) and KEEPS the setting: a one-click sign-in afterwards still locks", async () => {
     const off = page({ local: turnedOn(), fetch: async () => { throw new TypeError("offline"); } });
@@ -304,11 +362,13 @@ describe("the lock on a page", () => {
     expect(off.assigned).toEqual([]);
 
     const on = page({ local: turnedOn(), fetch: async () => ({ ok: true, redirected: true }) });
+    on.win.sessionStorage.setItem(L.KEYS.signedIn, signedInMark(ME, Date.now()));
     on.overlay()!.button("Sign out")!.fire("click");
     await flush(); await flush();
     expect(on.win.fetch).toHaveBeenCalledWith("/api/session/sign-out", { method: "POST", credentials: "same-origin" });
     expect(on.win.localStorage.getItem(L.KEYS.config)).not.toBeNull();
     expect(on.win.sessionStorage.getItem(L.KEYS.unlocked)).toBeNull();
+    expect(on.win.sessionStorage.getItem(L.KEYS.signedIn)).toBeNull();
     expect(on.assigned).toEqual(["/sign-in"]);
   });
   it("the header's Sign out form goes the same way", async () => {
@@ -353,6 +413,21 @@ describe("what the site lets the lock do", () => {
     expect(original).toMatch(/replace\("<body>", `<body>\\n\$\{lockTags\(lockBoot\(/);
     const react = readFileSync(new URL("../app/(site)/layout.tsx", import.meta.url), "utf8");
     expect(react).toMatch(/<>\s*<FingerprintLock \/>/);
+  });
+  it("only the password sign-in form writes the signed-in mark, with the user id the server checked; one click never does", () => {
+    const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
+      const p = join(dir, f);
+      return statSync(p).isDirectory() ? files(p) : /\.(ts|tsx|js|mjs)$/.test(f) && !/\.test\.ts$/.test(f) ? [p] : [];
+    });
+    const root = new URL("../../", import.meta.url).pathname;
+    const writers = [...files(join(root, "src")), ...files(join(root, "public/js"))]
+      .filter((f) => { const t = readFileSync(f, "utf8"); return t.includes(SIGNED_IN_KEY) || t.includes("SIGNED_IN_KEY") || t.includes("signedInMark"); })
+      .map((f) => f.slice(root.length)).sort();
+    expect(writers).toEqual(["public/js/fingerprint-lock.js", "src/app/sign-in/sign-in-form.tsx", "src/lib/fingerprint-lock.ts"]);
+    const form = readFileSync(new URL("../app/sign-in/sign-in-form.tsx", import.meta.url), "utf8");
+    expect(form).toContain("sessionStorage.setItem(SIGNED_IN_KEY, signedInMark(kept.userId, Date.now()))");
+    const handoff = readFileSync(new URL("../app/api/session/handoff/route.ts", import.meta.url), "utf8");
+    expect(handoff).not.toMatch(/sessionStorage|signedInMark|SIGNED_IN_KEY|fingerprint-lock:signed-in/);
   });
   it("the file is one of this project's own in public/ (the original's check knows it)", () => {
     for (const f of ["../../scripts/legacy-unchanged.mjs", "../../scripts/sync-original.mjs"]) {

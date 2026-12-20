@@ -3,9 +3,9 @@
 // email + password. Station Insight checks them and returns the person's session; this site keeps it in its own cookies.
 import { useState } from "react";
 import Link from "next/link";
+import { SIGNED_IN_KEY, signedInMark } from "@/lib/fingerprint-lock";
 
 const KEY = "ls:department";
-const SIGNED_IN = "ls:fingerprint-lock:signed-in";
 
 export function SignInForm({ stationInsight, next = "/" }: { stationInsight: string; next?: string }) {
   const [error, setError] = useState<string | null>(null);
@@ -21,9 +21,15 @@ export function SignInForm({ stationInsight, next = "/" }: { stationInsight: str
       body: JSON.stringify({ access_token: tokens.access_token, refresh_token: tokens.refresh_token }),
     });
     if (!keep.ok) { setError("Sign in again."); return; }
+    const kept = (await keep.json().catch(() => ({}))) as { userId?: unknown };
     try { localStorage.setItem(KEY, department); } catch {}
-    // A password was just typed: no fingerprint lock on the page this opens (public/js/fingerprint-lock.js).
-    try { sessionStorage.setItem(SIGNED_IN, String(Date.now())); } catch {}
+    // A password was just typed: no fingerprint lock on the page this opens, for THIS person only
+    // (public/js/fingerprint-lock.js). The mark names who signed in, so it never opens the lock for
+    // anyone else (a one-click sign-in as another person afterwards still locks). No name, no mark.
+    try {
+      sessionStorage.removeItem(SIGNED_IN_KEY);
+      if (typeof kept.userId === "string" && kept.userId) sessionStorage.setItem(SIGNED_IN_KEY, signedInMark(kept.userId, Date.now()));
+    } catch {}
     // the site is a plain page (not a React route): load it fresh
     // "/" is the original site (plain HTML from a route handler), not a React page: load it in full.
     // `next` is a plain path of this site (lib/auth/paths.ts, checked by the page).
