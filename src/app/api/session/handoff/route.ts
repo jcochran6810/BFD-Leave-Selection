@@ -6,7 +6,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { authClient, setSessionCookies } from "@/lib/auth/session";
 import { HANDOFF_CODE, redeemHandoff } from "@/lib/auth/handoff";
-import { plainPath } from "@/lib/auth/paths";
+import { landingFor, plainPath } from "@/lib/auth/paths";
 import { isPhone } from "@/lib/auth/session-length";
 
 export const dynamic = "force-dynamic";
@@ -35,5 +35,6 @@ export async function GET(request: NextRequest) {
   if (error || !data.user || data.user.is_anonymous) return go(request, HANDOFF_FAILED);
   if (!(await setSessionCookies(session.accessToken, session.refreshToken, session.departmentId))) return go(request, HANDOFF_FAILED);
   // the page Station Insight stored with the code, else the one in the address (both plain paths)
-  return go(request, session.next && plainPath(session.next) === session.next ? session.next : asked);
+  // ("/admin" and "/results" are the original app's hash pages: landingFor)
+  return go(request, landingFor(session.next && plainPath(session.next) === session.next ? session.next : asked));
 }

@@ -10,6 +10,20 @@ export function plainPath(p: string | null | undefined): string {
 }
 
 /**
+ * The original Leave Selection pages live behind the hash (the app served at "/"): Station
+ * Insight's links name them as plain paths ("/go/leave-selection/admin"), so they open here as
+ * "/#/admin" and "/#/results", as Station Insight's old forward did. Every other page as given.
+ */
+const HASH_PAGES = new Map<string, string>([
+  ["/admin", "/#/admin"],
+  ["/results", "/#/results"],
+]);
+
+export function landingFor(page: string): string {
+  return HASH_PAGES.get(page) ?? page;
+}
+
+/**
  * "Sign in with Station Insight" (STAY_SIGNED_IN.md R2c): Station Insight's one-click link for
  * this site, `/go/leave-selection<page>`. Signed in there on this device: one tap, and Station
  * Insight sends the person straight back to the page (api/session/handoff). Signed out: its own

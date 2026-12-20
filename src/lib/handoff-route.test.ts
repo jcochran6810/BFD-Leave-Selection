@@ -111,6 +111,9 @@ describe("GET /api/session/handoff", () => {
       [null, "https://evil.example", "/"],
       [null, "/my-leave?x=1", "/"],
       [undefined, "/a/../b", "/"],
+      // Station Insight's "Leave Selection settings" and results links: the original app's hash pages
+      ["/admin", "/my-leave", "/#/admin"],
+      [null, "/results", "/#/results"],
     ] as const) {
       fetchMock.mockResolvedValueOnce(good({ next: stored }));
       const r = await handoff(`code=${CODE}&next=${encodeURIComponent(asked)}`);
