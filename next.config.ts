@@ -48,7 +48,12 @@ const nextConfig: NextConfig = {
   // "/" reads the original page from public/ at request time.
   outputFileTracingIncludes: { "/": ["./public/index.html"] },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // One click from Station Insight arrives with a one-time code in its address: the page it
+      // opens must not be told that address (STAY_SIGNED_IN.md R2b). Later entries win.
+      { source: "/api/session/handoff", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+    ];
   },
 };
 

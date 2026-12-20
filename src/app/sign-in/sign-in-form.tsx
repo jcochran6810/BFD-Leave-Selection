@@ -6,7 +6,7 @@ import Link from "next/link";
 
 const KEY = "ls:department";
 
-export function SignInForm({ stationInsight }: { stationInsight: string }) {
+export function SignInForm({ stationInsight, next = "/" }: { stationInsight: string; next?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [held, setHeld] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -22,9 +22,9 @@ export function SignInForm({ stationInsight }: { stationInsight: string }) {
     if (!keep.ok) { setError("Sign in again."); return; }
     try { localStorage.setItem(KEY, department); } catch {}
     // the site is a plain page (not a React route): load it fresh
-    // "/" is the original site (plain HTML from a route handler), not a React page: load it in full
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/");
+    // "/" is the original site (plain HTML from a route handler), not a React page: load it in full.
+    // `next` is a plain path of this site (lib/auth/paths.ts, checked by the page).
+    window.location.assign(next);
   }
 
   async function signIn(form: HTMLFormElement) {

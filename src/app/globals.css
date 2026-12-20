@@ -25,3 +25,6 @@ button:disabled { opacity: 0.6; cursor: not-allowed; }
 /* White, not dark grey: the Station Insight mark is navy and disappears on a dark bar. */
 .signin-logos { display: flex; align-items: center; justify-content: center; gap: 1.5rem; margin-bottom: 1rem; padding: 0.75rem 1rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
 .signin-logos img { height: 64px; width: auto; }
+.button.secondary { background: #fff; color: var(--ink); border-color: #818b9f; }
+.wide { width: 100%; margin-top: 1rem; }
+.or { text-align: center; color: var(--muted); margin: 0.75rem 0 0; font-size: 0.875rem; }
