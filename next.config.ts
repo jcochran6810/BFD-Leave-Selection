@@ -38,7 +38,9 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+  // The fingerprint lock on phones asks the browser for a fingerprint on this site's own pages only
+  // (public/js/fingerprint-lock.js, STAY_SIGNED_IN.md R4); never from inside another site's frame.
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), publickey-credentials-get=(self)" },
   { key: "X-Robots-Tag", value: "noindex, nofollow" },
 ];
 

@@ -7,6 +7,8 @@ import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { gate } from "@/lib/leave";
 import { stationInsightUrl } from "@/lib/env";
+import { isPhone } from "@/lib/auth/session-length";
+import { lockBoot, lockTags, scriptJson } from "@/lib/fingerprint-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -22,8 +24,8 @@ const ANALYTICS =
   '<script defer src="/_vercel/insights/script.js"></script>';
 const withAnalytics = (h: string) => (process.env.VERCEL === "1" ? h.replace("</body>", `${ANALYTICS}</body>`) : h);
 
-/** JSON that is safe inside a <script> element. */
-const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+// The fingerprint lock (STAY_SIGNED_IN.md R4), first thing in the page so nothing is drawn before it decides.
+const withLock = (h: string, userId: string, phone: boolean) => h.replace("<body>", `<body>\n${lockTags(lockBoot(userId, phone))}`);
 
 export async function GET(request: NextRequest) {
   const go = (to: string) => NextResponse.redirect(new URL(to, request.url), 303);
@@ -40,7 +42,11 @@ export async function GET(request: NextRequest) {
   }
   const boot = { me, stationInsight: stationInsightUrl() };
   const body = withAnalytics(
-    (await html()).replace(BOOT, `<script type="application/json" id="si-boot">${scriptJson(boot)}</script>`),
+    withLock(
+      (await html()).replace(BOOT, `<script type="application/json" id="si-boot">${scriptJson(boot)}</script>`),
+      g.session.userId,
+      isPhone(request.headers),
+    ),
   );
   return new NextResponse(body, {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store, private" },

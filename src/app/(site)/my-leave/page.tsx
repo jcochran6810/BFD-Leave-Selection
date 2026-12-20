@@ -12,6 +12,8 @@ import type { MyLeave } from "@/lib/v2-types";
 import { SiteHeader } from "../site-header";
 import { OpenDays } from "./open-days";
 import { Reselection } from "./reselection";
+import { FingerprintSwitch } from "./fingerprint-switch";
+import { stationInsightUrl } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "My leave · Leave Selection" };
@@ -124,6 +126,7 @@ export default async function MyLeavePage() {
             {posted ? <OpenDays days={d.openDays} battalion={d.member.battalion} canAct={canAct} /> : null}
           </>
         )}
+        <FingerprintSwitch setupUrl={`${stationInsightUrl()}/account`} />
       </main>
     </>
   );

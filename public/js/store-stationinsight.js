@@ -52,7 +52,13 @@
   }
 
   async function signOut() {
-    try { await fetch("/api/session/sign-out", { method: "POST", credentials: "same-origin" }); } catch { /* signing out anyway */ }
+    let done = false;
+    try {
+      const r = await fetch("/api/session/sign-out", { method: "POST", credentials: "same-origin" });
+      done = r.ok || r.redirected;
+    } catch { /* signing out anyway */ }
+    // the fingerprint lock goes with the sign-in, and only once the sign-out happened (js/fingerprint-lock.js)
+    if (done && window.LSFingerprintLock) window.LSFingerprintLock.forget();
     window.location.assign("/sign-in");
   }
 

@@ -22,7 +22,7 @@ const ORIGINAL = process.env.LS_ORIGINAL_URL ?? "https://github.com/texasfirehat
 const ROOT = new URL("..", import.meta.url).pathname;
 const ref = process.argv[2] ?? "main";
 const EDITED = ["index.html", "js/config.js", "js/app.js"];          // keep in step with scripts/legacy-unchanged.mjs
-const ADDED = new Set(["js/store-stationinsight.js", "js/sortable-table.js", "station-insight-logo.png", "card-fold.css"]);   // keep in step with scripts/legacy-unchanged.mjs
+const ADDED = new Set(["js/store-stationinsight.js", "js/sortable-table.js", "js/fingerprint-lock.js", "station-insight-logo.png", "card-fold.css"]);   // keep in step with scripts/legacy-unchanged.mjs
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: "utf8", ...opts });
 const walk = (dir) => (existsSync(dir) ? readdirSync(dir).flatMap((n) => {
   const p = join(dir, n);

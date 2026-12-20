@@ -10,7 +10,14 @@ Baytown Fire Department's annual leave selection, as a Station Insight module at
   `pnpm test:legacy-unchanged` fails on any other change.
 - **Same sign-in as Station Insight and Map Testing.** Department code + identifier or email +
   password, checked by Station Insight; an authenticator code if the person set one up. No
-  separate admin password. No fingerprint sign-in.
+  separate admin password. Or one click: "Sign in with Station Insight" (and Station Insight's own
+  links) opens Leave Selection already signed in, with no second authenticator code
+  (`/api/session/handoff`; Station Insight's `docs/suite/STAY_SIGNED_IN.md`).
+- **Phones stay signed in for 90 days** from sign-in; computers for 12 hours from the last visit.
+  On a phone, a person can turn on the **fingerprint lock**: Leave Selection then opens only with
+  their Station Insight fingerprint every time they come back to it, never their password. It is
+  offered once after sign-in, switched on or off on My leave, and cleared by Sign out. It is a lock
+  on that phone's screen, kept in the phone's browser, not a second sign-in.
 - **One roster.** The roster is read live from the department's Station Insight roster — the same
   one Station Insight, Map Testing and every other module use, hire date and rank date included.
   Nothing is uploaded or copied: a change made in Station Insight shows here at once.
@@ -35,9 +42,10 @@ Baytown Fire Department's annual leave selection, as a Station Insight module at
 ## Layout
 | Path | What |
 |---|---|
-| `public/` | The original site (+ `js/store-stationinsight.js`, the Station Insight backend) |
+| `public/` | The original site (+ `js/store-stationinsight.js`, the Station Insight backend, and `js/fingerprint-lock.js`, the fingerprint lock on phones, loaded by every signed-in page) |
 | `legacy/` | The original repository, untouched |
-| `src/` | Sign-in pages, session cookies, `/api/leave` (one database function per request) |
+| `src/` | Sign-in pages, session cookies (`src/lib/auth/session-length.ts`: phone or computer, how long), `/api/leave` (one database function per request) |
+| `src/app/api/session/handoff/`, `src/app/api/fingerprint-lock/` | One click from Station Insight (a one-time code redeemed server to server), and the signed-in person's fingerprint ids from Station Insight for the lock |
 | `src/app/(site)/` | The v2 pages: Awards & changes (`admin/awards`) and My leave (`my-leave`), using the original `public/style.css` |
 | `src/app/api/notice/` | "Send deadline notification": asks Station Insight to send the emails, as the signed-in administrator |
 | `src/lib/round.ts`, `src/lib/ledger-calendar.ts` | The open-slot round and the Leave Calendar from the awards ledger, both calling the original `rules.js` unchanged |
@@ -63,7 +71,11 @@ pnpm test:browser                               # walks the site in Chromium (ne
 ```
 Sign in with department `baytownfd`, identifier `bc-a` or `eng-1c` (administrators) or `ff-1`
 (member), password `demo`. Every script reads `PGHOST`/`PGPORT` (default `/tmp`, 5433); the
-stand-in also reads `LS_STANDIN_PORT` and `LS_SITE` (the site's address). The stand-in answers
+stand-in also reads `LS_STANDIN_PORT` and `LS_SITE` (the site's address). One click:
+`http://localhost:54321/go/leave-selection?as=ff-1` (or `/go/leave-selection/my-leave?as=…`).
+The fingerprint lock needs a phone (or a phone User-Agent) and ids in
+`LS_STANDIN_CREDENTIAL_IDS` (comma-separated, base64url; the stand-in's relying party is the
+site's own host). The stand-in answers
 "Send deadline notification" like Station Insight but **never sends an email**: it records each
 member as sent (or as having no email) and prints counts only. The browser walk-through changes a
 roster shift directly in the local database, as Station Insight would, so give it the same

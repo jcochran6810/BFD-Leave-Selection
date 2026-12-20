@@ -5,6 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 
 const KEY = "ls:department";
+const SIGNED_IN = "ls:fingerprint-lock:signed-in";
 
 export function SignInForm({ stationInsight, next = "/" }: { stationInsight: string; next?: string }) {
   const [error, setError] = useState<string | null>(null);
@@ -21,6 +22,8 @@ export function SignInForm({ stationInsight, next = "/" }: { stationInsight: str
     });
     if (!keep.ok) { setError("Sign in again."); return; }
     try { localStorage.setItem(KEY, department); } catch {}
+    // A password was just typed: no fingerprint lock on the page this opens (public/js/fingerprint-lock.js).
+    try { sessionStorage.setItem(SIGNED_IN, String(Date.now())); } catch {}
     // the site is a plain page (not a React route): load it fresh
     // "/" is the original site (plain HTML from a route handler), not a React page: load it in full.
     // `next` is a plain path of this site (lib/auth/paths.ts, checked by the page).

@@ -13,6 +13,7 @@
 /scripts/ @jcochran6810
 /src/ @jcochran6810
 /public/js/store-stationinsight.js @jcochran6810
+/public/js/fingerprint-lock.js @jcochran6810
 /next.config.ts @jcochran6810
 /package.json @jcochran6810
 /pnpm-lock.yaml @jcochran6810
