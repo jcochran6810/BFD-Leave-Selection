@@ -100,9 +100,9 @@ describe("when it locks", () => {
     expect(load({ hiddenAt: T - 3_600_000 })).toBe(true);
     expect(load({ hiddenAt: T + 5000 })).toBe(true);
   });
-  it("never locks a computer, a phone with the lock off, or the page a password was just typed for", () => {
-    expect(load({ phone: false, unlockedFor: null })).toBe(false);
+  it("never locks with the lock off, or the page a password was just typed for", () => {
     expect(load({ enabled: false, unlockedFor: null })).toBe(false);
+    expect(load({ enabled: false, phone: false, unlockedFor: null })).toBe(false);
     expect(load({ justSignedIn: true, unlockedFor: null })).toBe(false);
   });
   it("counts the sign-in page's mark for 10 minutes only", () => {
@@ -119,7 +119,9 @@ describe("when it locks", () => {
     expect(back({ prompting: true })).toBe(false);
     expect(back({ quietUntil: T + 1 })).toBe(false);
     expect(back({ inBfcache: true })).toBe(false);
-    expect(back({ phone: false })).toBe(false);
+    // "Request desktop site" on a phone with the lock on: the browser's word changes, the lock does not.
+    expect(back({ phone: false })).toBe(true);
+    expect(back({ phone: false, enabled: false })).toBe(false);
     expect(back({ enabled: false })).toBe(false);
   });
 });
@@ -229,8 +231,11 @@ describe("the lock on a page", () => {
     expect(p.overlay()!.button("Unlock with fingerprint")).not.toBeNull();
     expect(p.overlay()!.button("Sign out")).not.toBeNull();
   });
-  it("does nothing on a computer, with the lock off, or for someone else's setting", () => {
-    expect(page({ local: turnedOn(), phone: false }).overlay()).toBeNull();
+  it("locks where it was turned on even when the browser now says it is a computer (Request desktop site)", () => {
+    expect(page({ local: turnedOn(), phone: false }).overlay()).not.toBeNull();
+  });
+  it("does nothing with the lock off, or for someone else's setting", () => {
+    expect(page({ phone: false }).overlay()).toBeNull();
     expect(page({}).overlay()).toBeNull();
     expect(page({ local: turnedOn(), userId: OTHER }).overlay()).toBeNull();
   });
@@ -290,7 +295,7 @@ describe("the lock on a page", () => {
     expect(session.getItem(L.KEYS.signedIn)).toBeNull();
     expect(session.getItem(L.KEYS.unlocked)).toBe(ME);
   });
-  it("Sign out clears the setting only once the sign-out has happened", async () => {
+  it("Sign out signs out (only once that has happened) and KEEPS the setting: a one-click sign-in afterwards still locks", async () => {
     const off = page({ local: turnedOn(), fetch: async () => { throw new TypeError("offline"); } });
     off.overlay()!.button("Sign out")!.fire("click");
     await flush(); await flush();
@@ -302,7 +307,8 @@ describe("the lock on a page", () => {
     on.overlay()!.button("Sign out")!.fire("click");
     await flush(); await flush();
     expect(on.win.fetch).toHaveBeenCalledWith("/api/session/sign-out", { method: "POST", credentials: "same-origin" });
-    expect(on.win.localStorage.getItem(L.KEYS.config)).toBeNull();
+    expect(on.win.localStorage.getItem(L.KEYS.config)).not.toBeNull();
+    expect(on.win.sessionStorage.getItem(L.KEYS.unlocked)).toBeNull();
     expect(on.assigned).toEqual(["/sign-in"]);
   });
   it("the header's Sign out form goes the same way", async () => {
@@ -314,7 +320,7 @@ describe("the lock on a page", () => {
     p.docListeners.fire("submit", e);
     await flush(); await flush();
     expect(e.preventDefault).toHaveBeenCalled();
-    expect(p.win.localStorage.getItem(L.KEYS.config)).toBeNull();
+    expect(p.win.localStorage.getItem(L.KEYS.config)).not.toBeNull();
     expect(p.assigned).toEqual(["/sign-in"]);
   });
   it("turns on from the switch only after a test prompt with the person's own fingerprints", async () => {

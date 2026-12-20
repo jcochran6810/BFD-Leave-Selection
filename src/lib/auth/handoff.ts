@@ -26,13 +26,25 @@ export type HandoffSession = { accessToken: string; refreshToken: string; depart
  * Asks Station Insight for the session this code stands for (8 s at most). Null on anything but
  * a good answer: a used, expired or unknown code, a refused account, Station Insight down.
  */
-export async function redeemHandoff(code: string, phone: boolean): Promise<HandoffSession | null> {
+/**
+ * The person's own network address, sent with the code so Station Insight counts each person's
+ * attempts apart (every request it gets from this site comes from the same Vercel address). Vercel
+ * writes `x-vercel-forwarded-for` itself; off Vercel, what the local server sees. Only a plain
+ * IPv4/IPv6 address is sent.
+ */
+export function clientAddress(h: { get(name: string): string | null }): string | undefined {
+  const first = (name: string) => h.get(name)?.split(",")[0]?.trim() || null;
+  const ip = first("x-vercel-forwarded-for") ?? first("x-forwarded-for") ?? first("x-real-ip");
+  return ip && /^[0-9A-Fa-f:.]{2,45}$/.test(ip) ? ip : undefined;
+}
+
+export async function redeemHandoff(code: string, phone: boolean, client?: string): Promise<HandoffSession | null> {
   if (!HANDOFF_CODE.test(code)) return null;
   try {
     const res = await fetch(`${stationInsightUrl()}${REDEEM_PATH}`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ code, audience: AUDIENCE, phone }),
+      body: JSON.stringify({ code, audience: AUDIENCE, phone, ...(client ? { client } : {}) }),
       signal: AbortSignal.timeout(8000),
       cache: "no-store",
       redirect: "error",   // the code goes to Station Insight's own address, nowhere else

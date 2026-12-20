@@ -24,7 +24,8 @@ function subscribe(f: () => void) {
 const changed = () => listeners.forEach((f) => f());
 function view(): View {
   const s = window.LSFingerprintLock?.state();
-  if (!s?.phone) return "absent";
+  // Shown on a phone, and wherever the lock is on (so "Request desktop site" can still turn it off).
+  if (!s?.phone && !s?.enabled) return "absent";
   if (!s.supported) return "unsupported";
   return s.enabled ? "on" : "off";
 }

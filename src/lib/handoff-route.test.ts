@@ -89,6 +89,15 @@ describe("GET /api/session/handoff", () => {
     expect(cookie("ls_dept")).toMatchObject({ value: DEPT });
   });
 
+  it("sends the person's own address (Vercel's header), so Station Insight counts each person apart", async () => {
+    fetchMock.mockResolvedValueOnce(good());
+    await handoff(`code=${CODE}&next=/`, { "x-vercel-forwarded-for": "198.51.100.7", "x-forwarded-for": "10.0.0.1" });
+    expect(JSON.parse(String((fetchMock.mock.calls[0] as [string, RequestInit])[1].body)).client).toBe("198.51.100.7");
+    fetchMock.mockResolvedValueOnce(good());
+    await handoff(`code=${CODE}&next=/`, { "x-forwarded-for": "not an address" });
+    expect(JSON.parse(String((fetchMock.mock.calls[1] as [string, RequestInit])[1].body))).not.toHaveProperty("client");
+  });
+
   it("on a phone: tells Station Insight, and keeps the session 90 days from sign-in", async () => {
     fetchMock.mockResolvedValueOnce(good());
     const r = await handoff(`code=${CODE}&next=/`, { "user-agent": IPHONE });

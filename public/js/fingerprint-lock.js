@@ -10,8 +10,11 @@
    - The fingerprints are Station Insight's (relying party stationinsight.com: one fingerprint for
      every *.stationinsight.com app). Their ids come from this site's /api/fingerprint-lock, which
      asks Station Insight from the server. Unlocking sends nothing anywhere, so it works offline.
-   - Turned on per device and person, in localStorage, only while that person is signed in here:
-     offered once after sign-in on a phone, and a switch on My leave. Signing out clears it.
+   - Turned on per device and person, in localStorage: offered once after sign-in on a phone, and
+     a switch on My leave, the only thing that turns it off. Signing out KEEPS it (it holds only
+     the person's id and fingerprint key ids): otherwise whoever picked up a locked phone could tap
+     "Sign out", then "Sign in with Station Insight", and be in with no fingerprint. Kept, a
+     one-click arrival for that person locks; a password typed on the sign-in page does not.
    It is a lock on this phone's screen, not a sign-in: the session stays as it is (R3).
 
    Loaded by both kinds of page: the original site at "/" (src/app/route.ts adds it right after
@@ -95,12 +98,14 @@
   }
 
   /**
-   * A page of this site has just loaded: lock it? Only on a phone with the lock on for this
-   * person. Not right after a password was typed. Otherwise yes, unless this tab was unlocked for
+   * A page of this site has just loaded: lock it? Only with the lock on for this person on this
+   * device — whatever the browser now says it is ("Request desktop site" changes the browser's
+   * word, not who is holding the phone; being a phone decides only the offer and turning it on).
+   * Not right after a password was typed. Otherwise yes, unless this tab was unlocked for
    * this person and the last page was hidden at most 10 seconds ago (moving around the app).
    */
   function lockOnLoad(s) {
-    if (!s.phone || !s.enabled) return false;
+    if (!s.enabled) return false;
     if (s.justSignedIn) return false;
     if (s.unlockedFor !== s.userId) return true;
     if (s.hiddenAt === null || s.hiddenAt === undefined) return false;
@@ -109,12 +114,12 @@
   }
 
   /**
-   * The page is visible again after being hidden: lock it? Every time, on a phone with the lock
-   * on, unless it is already locked, a fingerprint prompt is open or has just closed, or the page
+   * The page is visible again after being hidden: lock it? Every time, with the lock on for this
+   * person on this device (whatever the browser says it is), unless it is already locked, a fingerprint prompt is open or has just closed, or the page
    * is coming back from the back/forward cache (lockOnLoad decides that one).
    */
   function lockOnReturn(s) {
-    return !!(s.phone && s.enabled && !s.locked && !s.prompting && !s.inBfcache && s.now >= s.quietUntil);
+    return !!(s.enabled && !s.locked && !s.prompting && !s.inBfcache && s.now >= s.quietUntil);
   }
 
   /** Offer the lock once after sign-in: on a phone that can, when it is off and this person was not asked yet. */
@@ -313,10 +318,8 @@
         });
     }
 
-    /** Everything this device keeps for the lock: gone at sign-out ("Signing out clears it"). */
+    /** At sign-out: this tab's marks go; the lock setting (and the offer already made) stay. */
     function forget() {
-      ls.remove(KEYS.config);
-      ls.remove(KEYS.offered);
       ss.remove(KEYS.unlocked);
       ss.remove(KEYS.hiddenAt);
     }
