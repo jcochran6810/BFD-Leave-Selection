@@ -122,3 +122,17 @@ fi
 [ "$("${PSQL[@]}" -At -d ls_stub -c "select to_regclass('leave_selection_private.sync_original') is null and not exists (select 1 from cron.job) and not exists (select 1 from leave_selection.schema_migrations where version = '0007_sync_original_hourly')")" = t ] \
   || { echo "✗ a refused 0007 must change and record nothing" >&2; exit 1; }
 echo "  Σ 0007: refuses before 0006, changes and records nothing"
+
+# 0008 refuses (and changes and records nothing) before Station Insight's public.session_second_step_done()
+"${PSQL[@]}" -d postgres -c "drop database if exists ls_stub" -c "create database ls_stub $LIKE_PRODUCTION" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/station-insight-stub.sql -c "drop function public.session_second_step_done()" >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/supabase-platform-stub.sql >/dev/null
+"${PSQL[@]}" -d ls_stub -f supabase/local/baytown-before.sql >/dev/null
+for m in supabase/migrations/000[1234567]_*.sql; do "${PSQL[@]}" --single-transaction -d ls_stub -f "$m" >/dev/null; done
+if "${PSQL[@]}" --single-transaction -d ls_stub -f supabase/migrations/0008_vouched_second_step.sql >/dev/null 2>&1; then
+  echo "✗ 0008 must refuse to run before Station Insight's public.session_second_step_done()" >&2; exit 1
+fi
+[ "$("${PSQL[@]}" -At -d ls_stub -c "select count(*) from leave_selection.schema_migrations where version = '0008_vouched_second_step'")" = 0 ] \
+  && [ "$("${PSQL[@]}" -At -d ls_stub -c "select prosrc like '%''aal''%' from pg_proc where oid = 'leave_selection.second_factor_needed()'::regprocedure")" = t ] \
+  || { echo "✗ a refused 0008 must change and record nothing" >&2; exit 1; }
+echo "  Σ 0008: refuses before Station Insight's session_second_step_done(), changes and records nothing"

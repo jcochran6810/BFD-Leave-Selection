@@ -78,3 +78,24 @@ as $fn$
 $fn$;
 revoke all on function public.is_deliverable_email(text) from public, anon, authenticated;
 grant execute on function public.is_deliverable_email(text) to service_role;
+
+-- Station Insight's "has this session done its authenticator step" (its stay-signed-in
+-- migration; docs/suite/STAY_SIGNED_IN.md R2b), the same behaviour: true when the token is
+-- aal2, or when Station Insight vouched for this session (a one-click arrival from a Station
+-- Insight session that had entered the code), by the token's session_id and the person, until
+-- the voucher runs out. Leave Selection reads it since 0008. Server-only table, as there.
+create table public.second_step_vouchers (
+  session_id uuid primary key, user_id uuid not null, product text not null,
+  vouched_at timestamptz not null default now(), expires_at timestamptz not null);
+alter table public.second_step_vouchers enable row level security;
+revoke all on table public.second_step_vouchers from public, anon, authenticated;
+create function public.session_second_step_done() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(auth.jwt() ->> 'aal', '') = 'aal2'
+      or exists (select 1 from public.second_step_vouchers v
+                  where v.session_id::text = auth.jwt() ->> 'session_id'
+                    and v.user_id = auth.uid()
+                    and v.expires_at > now())
+$$;
+revoke all on function public.session_second_step_done() from public, anon;
+grant execute on function public.session_second_step_done() to authenticated;
