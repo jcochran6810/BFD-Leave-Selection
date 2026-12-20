@@ -60,6 +60,12 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       own schedule ran it only every 4 to 7 hours). Adds one private table and a pg_cron job
       (`leave-selection-sync-original`). Nothing is sent until a token is connected: see
       **Hourly sync** under GitHub below. It refuses, changing nothing, if 0006 is not applied.
+- [x] Apply `0008_vouched_second_step.sql` (as `leave_selection_vouched_second_step`) AFTER Station
+      Insight's 0421 (`public.session_second_step_done()`): a session Station Insight vouched for
+      (one click from Station Insight after its authenticator step) counts as having done the code
+      step. APPLIED 2026-12-20 at the owner's word ("Apply database changes"; stored statement md5
+      82115ef86ac84c899d17bd65d6037f34 = the file's; ledger 0008 recorded; no function reads `aal`
+      itself any more).
 - [ ] Right after 0004 is applied: run **Sort and assign** again before the first **Post results
       to members**. Results saved before 0004 do not say who was in the draw, so posting them is
       refused ("Run Sort and assign again before posting results"). Production has such a row
