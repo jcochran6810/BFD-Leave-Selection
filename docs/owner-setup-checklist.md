@@ -55,6 +55,11 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       (`leave-selection-sheet-mirror`, every minute) that confirms and resends. Nothing is sent
       until a sheet is connected: follow [integrations/google-sheet/SETUP.md](../integrations/google-sheet/SETUP.md).
       It refuses, changing nothing, without pg_net, pg_cron or Vault, or if 0005 is not applied.
+- [ ] Apply `0007_sync_original_hourly.sql` (as `leave_selection_sync_original_hourly`) AFTER 0006:
+      every hour, at 17 past, the database asks GitHub to run "Sync from the original" (GitHub's
+      own schedule ran it only every 4 to 7 hours). Adds one private table and a pg_cron job
+      (`leave-selection-sync-original`). Nothing is sent until a token is connected: see
+      **Hourly sync** under GitHub below. It refuses, changing nothing, if 0006 is not applied.
 - [ ] Right after 0004 is applied: run **Sort and assign** again before the first **Post results
       to members**. Results saved before 0004 do not say who was in the draw, so posting them is
       refused ("Run Sort and assign again before posting results"). Production has such a row
@@ -92,6 +97,28 @@ Ticked items are done. Each open item needs your approval or a click only you ca
       accept "GitHub Actions" in a bypass list, which was the first plan.
 - [ ] Settings › Actions › General › Workflow permissions: "Read repository contents" and
       "Allow GitHub Actions to create and approve pull requests" ticked.
+- [ ] **Hourly sync** (after 0007): a token that lets the database start the sync every hour.
+      1. github.com › your picture › Settings › Developer settings › Personal access tokens ›
+         **Fine-grained tokens** › **Generate new token**.
+      2. Name: `Leave Selection hourly sync`. Expiration: the longest offered (put a reminder in
+         your calendar for the day before it ends).
+      3. Repository access: **Only select repositories** › `jcochran6810/BFD-Leave-Selection`.
+      4. Permissions › Repository permissions › **Actions: Read and write** (nothing else; GitHub
+         adds Metadata: Read-only itself). **Generate token**, then **Copy** (it starts with
+         `github_pat_`).
+      5. Supabase (Station Insight) › SQL Editor: run
+         `select leave_selection_private.sync_original_connect('github_pat_…');` with the token
+         between the quotes. Do not paste the token anywhere else (chat, email). It is kept in
+         Supabase Vault and can only start this repository's workflows.
+      6. A minute later: `select * from leave_selection_private.sync_original_status();` says
+         **Working**. When the token ends or is deleted it says so; make a new one and run step 5
+         again.
+      7. If the hourly start ever stops (two missed hours), **Sync watchdog** opens an issue,
+         "The hourly sync has stopped", assigned to you. GitHub emails you about it. Until the
+         hourly start is back, the watchdog starts the sync itself every few hours, and it closes
+         the issue once the hourly start is back. For the email: github.com › Settings ›
+         Notifications › "Participating, @mentions and custom" must include **Email** (on by
+         default). To test: Actions › Sync watchdog › Run workflow, tick "Test the alert".
 - [ ] Optional: invite `texasfirehat` (Settings › Collaborators › Add people, role Write) if
       Patrick should also open pull requests here directly. Not needed for the sync.
 

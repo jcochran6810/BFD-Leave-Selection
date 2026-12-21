@@ -2,7 +2,13 @@
 #
 # Patrick Mahoney (texasfirehat) keeps working in texasfirehat/bfd-leave-selection, his own
 # repository. Every hour, and on demand (Actions › Sync from the original › Run workflow),
-# this looks for a new commit there. When there is one:
+# this looks for a new commit there. The database starts it at 17 past every hour
+# (supabase/migrations/0007), because GitHub starts schedules late or skips them when busy.
+# It has no schedule of its own: GitHub switches off scheduled workflows in a public
+# repository after 60 days without commits. If the hourly start stops, "Sync watchdog"
+# (sync-watchdog.yml) emails the owner through an issue and starts this run itself.
+# One run at a time (concurrency below); a run that finds nothing new ends in under a minute.
+# When there is one:
 #   1. `check` — read-only token, no secrets — runs scripts/sync-original.mjs and every check
 #      (original unchanged except the reviewed edits, lint, types, unit tests, the original's
 #      own rules tests, database tests including the rules parity, build). The original's
@@ -15,8 +21,6 @@
 # It only ever changes legacy/ and public/ (never the database, sign-in or Station Insight code).
 name: Sync from the original
 on:
-  schedule:
-    - cron: "23 * * * *"
   workflow_dispatch:
     inputs:
       ref:
