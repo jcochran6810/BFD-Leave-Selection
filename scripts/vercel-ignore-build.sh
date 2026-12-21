@@ -15,6 +15,10 @@
 #   anything else                      -> skip (checkpoint pushes cost nothing)
 #   unknown / missing environment      -> build (fail safe: never silently drop a deploy)
 #
+# Known gap: Vercel deploys on pushes, not when a pull request is opened. A PR opened AFTER
+# its branch's last push has no preview until the next push. When a preview is needed for
+# review, open the PR first and then push, or end the last commit's subject with [preview].
+#
 # Install: copy to scripts/vercel-ignore-build.sh in the project and set in vercel.json
 #   "ignoreCommand": "bash scripts/vercel-ignore-build.sh"
 # Optional project env vars (Vercel > Settings > Environment Variables, Preview scope):

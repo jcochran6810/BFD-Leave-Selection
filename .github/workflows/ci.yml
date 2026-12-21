@@ -13,8 +13,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  # Never cancel a main run: each production commit keeps its own CI record (development-standards C4).
+  # A pull request keeps one group (a newer push cancels its older run). Each main run gets its
+  # own group, so no production commit's run is cancelled or replaced while it waits: GitHub
+  # drops a pending run when a newer one joins the same group, whatever cancel-in-progress says
+  # (development-standards C4).
+  group: ${{ github.ref == 'refs/heads/main' && format('ci-main-{0}', github.run_id) || format('ci-{0}', github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   checks:
