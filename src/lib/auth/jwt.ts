@@ -1,7 +1,11 @@
 // Reading (never trusting) a Supabase access token's claims. The server still
 // asks the auth server whether a token is good; these are only for deciding
-// when to refresh and whether the second factor has been given.
-export type TokenClaims = { sub?: string; exp?: number; aal?: string; is_anonymous?: boolean };
+// when to refresh, whether the second factor has been given, and when the person signed in.
+export type TokenClaims = {
+  sub?: string; exp?: number; aal?: string; is_anonymous?: boolean; session_id?: string;
+  /** How and when the person signed in: Supabase Auth keeps these across refreshes (session-length.ts). */
+  amr?: { method?: string; timestamp?: number }[];
+};
 
 export function readClaims(token: string | undefined | null): TokenClaims | null {
   if (!token) return null;

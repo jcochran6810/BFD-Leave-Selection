@@ -3,10 +3,11 @@
 // email + password. Station Insight checks them and returns the person's session; this site keeps it in its own cookies.
 import { useState } from "react";
 import Link from "next/link";
+import { SIGNED_IN_KEY, signedInMark } from "@/lib/fingerprint-lock";
 
 const KEY = "ls:department";
 
-export function SignInForm({ stationInsight }: { stationInsight: string }) {
+export function SignInForm({ stationInsight, next = "/" }: { stationInsight: string; next?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [held, setHeld] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -20,11 +21,19 @@ export function SignInForm({ stationInsight }: { stationInsight: string }) {
       body: JSON.stringify({ access_token: tokens.access_token, refresh_token: tokens.refresh_token }),
     });
     if (!keep.ok) { setError("Sign in again."); return; }
+    const kept = (await keep.json().catch(() => ({}))) as { userId?: unknown };
     try { localStorage.setItem(KEY, department); } catch {}
+    // A password was just typed: no fingerprint lock on the page this opens, for THIS person only
+    // (public/js/fingerprint-lock.js). The mark names who signed in, so it never opens the lock for
+    // anyone else (a one-click sign-in as another person afterwards still locks). No name, no mark.
+    try {
+      sessionStorage.removeItem(SIGNED_IN_KEY);
+      if (typeof kept.userId === "string" && kept.userId) sessionStorage.setItem(SIGNED_IN_KEY, signedInMark(kept.userId, Date.now()));
+    } catch {}
     // the site is a plain page (not a React route): load it fresh
-    // "/" is the original site (plain HTML from a route handler), not a React page: load it in full
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/");
+    // "/" is the original site (plain HTML from a route handler), not a React page: load it in full.
+    // `next` is a plain path of this site (lib/auth/paths.ts, checked by the page).
+    window.location.assign(next);
   }
 
   async function signIn(form: HTMLFormElement) {

@@ -11,12 +11,19 @@
 // Unlike the real thing: every password is "demo", and tokens are signed with a
 // random key made at start-up (restarting signs everyone out).
 //
+// One click from Station Insight (STAY_SIGNED_IN.md R2b), the local way: GET
+// /go/leave-selection[/<page>]?as=<identifier> acts as "signed in to Station Insight as that
+// member" (default bc-a) and sends the browser to the site's /api/session/handoff with a one-time
+// code (60 s, once); POST /api/modules/handoff/redeem answers the site's server with a session.
+// GET /api/modules/fingerprint/mine answers { rpId: the site's host, credentialIds } with the ids
+// in LS_STANDIN_CREDENTIAL_IDS (comma-separated; none by default, so no fingerprint lock).
+//
 // Leave Selection v2: also stands in for Station Insight's "Send deadline notification"
 // (POST /api/modules/leave-selection/deadline-notice). It NEVER sends an email: it asks the
 // database for the recipients as the signed-in administrator, marks each "sent" (or
 // "no_email" when the roster has no address), records that, and prints counts only.
 import { createServer } from "node:http";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 
 const PORT = Number(process.env.LS_STANDIN_PORT ?? 54321);
@@ -40,11 +47,13 @@ function verify(token) {
   return claims.exp > Date.now() / 1000 ? claims : null;
 }
 const refreshTokens = new Map();
-function tokensFor(userId, email) {
+/** A session as Supabase Auth issues one: its sign-in method and time (amr) and its id stay the same at every refresh. */
+function tokensFor(userId, email, session = { method: "password", at: Math.floor(Date.now() / 1000), id: randomUUID() }) {
   const now = Math.floor(Date.now() / 1000);
-  const access_token = sign({ sub: userId, email, role: "authenticated", aud: "authenticated", aal: "aal1", iat: now, exp: now + 3600 });
+  const access_token = sign({ sub: userId, email, role: "authenticated", aud: "authenticated", aal: "aal1", iat: now, exp: now + 3600,
+    session_id: session.id, amr: [{ method: session.method, timestamp: session.at }] });
   const refresh_token = randomBytes(16).toString("hex");
-  refreshTokens.set(refresh_token, { userId, email });
+  refreshTokens.set(refresh_token, { userId, email, session });
   return { access_token, refresh_token, token_type: "bearer", expires_in: 3600 };
 }
 
@@ -93,6 +102,29 @@ function signIn({ department, login, password }) {
   if (q.error || !q.rows[0]) return { status: 401, body: { error: "Those details did not match." } };
   const [id, email] = q.rows[0].split("|");
   return { status: 200, body: tokensFor(id, email) };
+}
+
+/** One click (local): a code for a member of the demo department, kept as its sha256 only, 60 s, once. */
+const codes = new Map();
+const sha = (v) => createHash("sha256").update(v).digest("hex");
+const PLAIN = /^\/(?!\/)[A-Za-z0-9/_-]{0,200}$/;
+function go(page, as) {
+  const q = psql(`select u.id, u.email, f.department_id from public.firefighters f join auth.users u on u.id = f.profile_id
+     where lower(f.identifier) = lower(${lit(as)}) and f.active and f.deleted_at is null limit 1`);
+  const next = PLAIN.test(page) ? page : "/";
+  if (q.error || !q.rows[0]) return `${SITE}/sign-in`;
+  const [userId, email, departmentId] = q.rows[0].split("|");
+  const code = randomBytes(32).toString("base64url");
+  codes.set(sha(code), { userId, email, departmentId, next, expires: Date.now() + 60_000 });
+  return `${SITE}/api/session/handoff?code=${code}&next=${encodeURIComponent(next)}`;
+}
+function redeem({ code, audience }) {
+  const key = sha(String(code ?? ""));
+  const c = codes.get(key);
+  codes.delete(key);
+  if (!c || audience !== "leave_selection" || c.expires < Date.now()) return { status: 401, body: { error: "That sign-in link is no longer good." } };
+  const t = tokensFor(c.userId, c.email, { method: "otp", at: Math.floor(Date.now() / 1000), id: randomUUID() });
+  return { status: 200, body: { access_token: t.access_token, refresh_token: t.refresh_token, department_id: c.departmentId, next: c.next } };
 }
 
 // Station Insight's rule for an address a mail server can take (its email-address.ts / 0302).
@@ -149,6 +181,21 @@ createServer(async (req, res) => {
       const r = deadlineNotice(await readBody(req), bearer(req));
       return send(res, r.status, r.body);
     }
+    const g = /^\/go\/leave-selection(\/.*)?$/.exec(url.pathname);
+    if (g && req.method === "GET") {
+      res.writeHead(303, { location: go(g[1] ?? "/", url.searchParams.get("as") ?? "bc-a"), "cache-control": "no-store", "referrer-policy": "no-referrer" });
+      return res.end();
+    }
+    if (url.pathname === "/api/modules/handoff/redeem" && req.method === "POST") {
+      if (req.headers.origin) return send(res, 403, { error: "Not allowed from this site." });   // server to server only
+      const r = redeem(await readBody(req));
+      return send(res, r.status, r.body);
+    }
+    if (url.pathname === "/api/modules/fingerprint/mine" && req.method === "GET") {
+      if (!bearer(req)) return send(res, 401, { error: "Sign in again." });
+      const ids = (process.env.LS_STANDIN_CREDENTIAL_IDS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+      return send(res, 200, { rpId: new URL(SITE).hostname, credentialIds: ids });
+    }
     if (url.pathname === "/auth/v1/user") {
       const c = bearer(req);
       return c ? send(res, 200, { id: c.sub, email: c.email, aud: "authenticated", role: "authenticated", is_anonymous: false })
@@ -159,7 +206,7 @@ createServer(async (req, res) => {
       const who = refreshTokens.get(refresh_token);
       if (!who) return send(res, 400, { error: "invalid_grant" });
       refreshTokens.delete(refresh_token);
-      return send(res, 200, tokensFor(who.userId, who.email));
+      return send(res, 200, tokensFor(who.userId, who.email, who.session));
     }
     if (url.pathname === "/auth/v1/logout") { res.writeHead(204); return res.end(); }
     const m = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(url.pathname);

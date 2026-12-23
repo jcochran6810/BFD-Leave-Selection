@@ -55,7 +55,8 @@ change, `pnpm check` and `pnpm test:db`, pull request into `main`.
 
 ## Whose files are whose
 - **The original (Patrick's):** `legacy/` (untouched) and `public/` — except
-  `public/js/store-stationinsight.js`, `public/js/sortable-table.js`, `public/station-insight-logo.png`
+  `public/js/store-stationinsight.js`, `public/js/sortable-table.js`, `public/js/fingerprint-lock.js`
+  (the fingerprint lock on phones, loaded by every signed-in page), `public/station-insight-logo.png`
   and `public/card-fold.css`, which are ours, and
   the three reviewed edits in `docs/changes-from-original.patch`. `public/js/rules.js` is never
   edited here: our code calls it as it is.

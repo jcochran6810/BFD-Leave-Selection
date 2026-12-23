@@ -17,8 +17,10 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Sign in again." }, { status: 400 });
   const { data, error } = await authClient().auth.getUser(parsed.data.access_token);
   if (error || !data.user || data.user.is_anonymous) return NextResponse.json({ error: "Sign in again." }, { status: 401 });
-  await setSessionCookies(parsed.data.access_token, parsed.data.refresh_token);
-  return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+  // a phone keeps it 90 days from sign-in, a computer 12 hours (session-length.ts)
+  if (!(await setSessionCookies(parsed.data.access_token, parsed.data.refresh_token))) return NextResponse.json({ error: "Sign in again." }, { status: 401 });
+  // who signed in (the auth server's word): the sign-in form names them in the fingerprint lock's mark
+  return NextResponse.json({ ok: true, userId: data.user.id }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function DELETE(request: NextRequest) {

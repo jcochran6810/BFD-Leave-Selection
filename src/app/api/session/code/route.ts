@@ -26,6 +26,6 @@ export async function POST(request: NextRequest) {
   }
   const { data, error } = await client.auth.mfa.challengeAndVerify({ factorId: totp.id, code: parsed.data.code });
   if (error || !data) return NextResponse.json({ error: "That code did not match. Try the current one." }, { status: 401 });
-  await setSessionCookies(data.access_token, data.refresh_token);
+  if (!(await setSessionCookies(data.access_token, data.refresh_token))) return NextResponse.json({ error: "Sign in again." }, { status: 401 });
   return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }
