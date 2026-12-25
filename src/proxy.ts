@@ -5,7 +5,7 @@ import { expiresSoon, readClaims } from "@/lib/auth/jwt";
 
 const ACCESS = "ls_at";
 const REFRESH = "ls_rt";
-const PUBLIC = ["/sign-in", "/api/session", "/api/health", "/no-access", "/forgot-password", "/reset-password"];
+const PUBLIC = ["/sign-in", "/api/session", "/api/health", "/api/client-errors", "/no-access", "/forgot-password", "/reset-password"];
 
 async function refresh(refreshToken: string): Promise<{ access_token: string; refresh_token: string } | null> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
