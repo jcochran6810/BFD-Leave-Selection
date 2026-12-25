@@ -6,5 +6,5 @@ export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "dev";
 
 /** Station Insight's help form, which knows who is asking. It is told the app and its version, nothing else. */
 export function reportProblemHref(): string {
-  return `${stationInsightUrl()}/go/help?${new URLSearchParams({ app: "leave-selection", version: APP_VERSION })}`;
+  return `${stationInsightUrl()}/report-problem?${new URLSearchParams({ app: "leave-selection", version: APP_VERSION })}`;
 }
