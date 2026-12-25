@@ -16,7 +16,8 @@ export type ErrorReport = {
 const HAS_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{5,}/i;
 // Only real stack lines: "at fn (https://host/file.js:1:2)", "at fn (/srv/file.js:1:2)", "fn@https://host/file.js:1:2".
 const FRAME = /^(?:at (?:([\w$.<>[\] ]{1,80}) \()?|([\w$.<>/]{0,80})@)(?:(?:https?|file|webpack-internal):\/\/[^/\s]*)?(\/[\w@.()[\]+~/-]{1,200}):(\d{1,7}):(\d{1,7})\)?$/;
-const REDUCED = /^[\w$.<>[\]/ ?]{1,90} \/[\w@.()[\]+~/-]{1,200}:\d{1,7}:\d{1,7}$/;
+/** One function name, never a sentence somebody typed into a made-up report. */
+const REDUCED = /^(?:(?:async |new )?[A-Za-z_$<?:][\w$.<>/?:]{0,79}(?: \[as [\w$]{1,40}\])?) \/[\w@.()[\]+~/-]{1,200}:\d{1,7}:\d{1,7}$/;
 
 /** Every folder name in src/app (error-shape.test.ts checks). Any other part of an address becomes ":x". */
 export const ROUTE_WORDS: ReadonlySet<string> = new Set([
