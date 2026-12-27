@@ -3,6 +3,7 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROUTE_WORDS, reducedFrames, safeCode, safeFrames, safeName, safeRoute } from "./error-shape";
+import { envelope } from "./monitoring";
 
 const SECRET = "Jane Smith 4417 Main";
 const STACK = `TypeError: ${SECRET}
@@ -101,5 +102,17 @@ describe("sending", () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubGlobal("fetch", async () => { throw new Error("down"); });
     await expect(reportServerError(new Error("x"), "/")).resolves.toBeUndefined();
+  });
+});
+
+describe("telling faults apart", () => {
+  const print = (frames: string[], digest: string | null = null): string[] => {
+    const e = { source: "device" as const, route: "/", name: "TypeError", code: null, digest, frames, release: null };
+    return JSON.parse(envelope(e, "production", new Date(0), "a".repeat(32)).split("\n")[2]!).fingerprint;
+  };
+  it("keeps two faults of one kind on one page apart, and the same fault together", () => {
+    expect(print(["a /x.js:1:2"])).not.toEqual(print(["b /x.js:9:9"]));
+    expect(print(["a /x.js:1:2"])).toEqual(print(["a /x.js:1:2", "c /y.js:3:3"]));
+    expect(print([], "111")).not.toEqual(print([], "222"));
   });
 });

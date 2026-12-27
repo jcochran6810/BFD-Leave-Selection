@@ -42,7 +42,8 @@ export function envelope(e: ErrorReport, environment: string, now: Date, eventId
     logger: e.source,
     environment,
     ...(e.release ? { release: e.release } : {}),
-    fingerprint: [e.source, where, what],
+    // The place in the code too: two different faults of one kind on one page are two problems, and each is new once.
+    fingerprint: [e.source, where, what, e.frames[0] ?? e.digest ?? ""],
     transaction: where,
     tags: { source: e.source, route: where, ...(e.code ? { code: e.code } : {}), ...(e.digest ? { digest: e.digest } : {}) },
     exception: { values: [{ type: e.name, value: `${what} on ${where}`, ...(frames.length ? { stacktrace: { frames: frames.reverse() } } : {}) }] },
