@@ -44,6 +44,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The commit this copy is built from: shown on the page, so a person can say which copy they use.
+  env: { NEXT_PUBLIC_APP_VERSION: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "" },
   productionBrowserSourceMaps: false,
   // "/" reads the original page from public/ at request time.
   outputFileTracingIncludes: { "/": ["./public/index.html"] },

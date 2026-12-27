@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { ErrorWatch } from "@/components/error-watch";
 import { PageAnalytics } from "@/components/page-analytics";
 
 export const metadata: Metadata = {
@@ -17,6 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         {children}
         {/* Vercel Web Analytics: page views only, no cookies, nothing about who is signed in. */}
+        <ErrorWatch />
         <PageAnalytics />
       </body>
     </html>
